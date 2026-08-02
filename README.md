@@ -43,7 +43,7 @@ AI_Watch/
 
 1. **Daily scheduler** triggers the agent at the configured UTC time.
 2. **AlphaSignal client** POSTs to the official news API (`https://api.alphasignal.ai/api/news`) via `httpx` (paginated when `ALPHASIGNAL_START_DATE` is set for backfill).
-3. **Archive parser** extracts publication title, official `/news/...` URL, and `publish_time` from each API row.
+3. **Archive parser** extracts publication title, official `slug` (for `/news/...` URL), and `publish_time` from each API row (falls back to a title-derived slug only when `slug` is missing).
 4. **Memory (SQLite)** finds every unseen publication on or after the optional start date.
 5. For each eligible article (oldest first), the client fetches article HTML from the official news detail API (`GET /api/news/detail?slug=...` on `api.alphasignal.ai`).
 6. **Newsletter parser** extracts highlight titles, detailed summaries/resumes, and detail links.
@@ -60,6 +60,8 @@ If multiple new articles appeared since the last run, one run sends **one separa
 cp .env.example .env
 # Edit .env with your API keys and SMTP credentials
 ```
+
+`.env.example` is the production Docker template (persistent `DATABASE_URL` under `/data`, `RUN_ON_STARTUP=false`, Prompt Hub `:prod` tag). Replace every `CHANGE_ME` value; never commit a filled `.env`.
 
 ### 2. Local development (without Docker)
 
@@ -231,7 +233,7 @@ pip install -r backend/requirements.txt
 pytest
 ```
 
-Tests cover official news API parsing, news slug generation, article page HTML extraction, newsletter parsing, summarizer OpenAI calls, memory deduplication, batch multi-edition agent runs, start-date filtering, AlphaSignal client helpers, and agent skip/process flows (mocked AlphaSignal client, OpenAI, SMTP).
+Tests cover official news API parsing (including API `slug` preference over title truncation), news slug generation, article page HTML extraction, newsletter parsing, summarizer OpenAI calls, memory deduplication, batch multi-edition agent runs, start-date filtering, AlphaSignal client helpers, and agent skip/process flows (mocked AlphaSignal client, OpenAI, SMTP).
 
 ## Deployment Notes
 

@@ -1,5 +1,27 @@
 # Development Log
 
+## [2026-08-02 20:50] - BUGFIX
+
+### Changes
+- Prefer the official news API `slug` field when building `/news/...` article URLs and detail API queries
+- Fall back to title-derived slug generation only when `slug` is missing from an API row
+- Added unit tests covering API slug preference (including long titles that previously mid-word truncated at 70 chars) and title-slug fallback
+
+### Files Modified
+- `backend/app/services/alphasignal/archive_parser.py`
+- `tests/backend/test_archive_parser.py`
+- `README.md`
+- `DEVELOPMENT.md`
+
+### Rationale
+Title-based 70-character truncation produced wrong slugs (e.g. mid-word cuts, or shorter than AlphaSignal's real slug), causing `GET /api/news/detail?slug=...` to 404 for longer article titles. The listing API already returns the canonical `slug`.
+
+### Breaking Changes
+None for already-seen rows; newly processed articles use the API slug in `publication_url` / dedup keys. Failed editions that were never marked seen will retry with the correct slug on the next run.
+
+### Next Steps
+- Rebuild/restart Docker and trigger a run (`POST /run-now` or `RUN_ON_STARTUP=true`) to process the previously failed Google/NVIDIA editions
+
 ## [2026-06-01 16:00] - CONFIG
 
 ### Changes
@@ -500,3 +522,25 @@ AlphaSignal's official news API and `/news/...` pages are the only supported pro
 - Rebuild and redeploy Docker image on Hetzner/Dokploy
 - Remove obsolete Browserbase and legacy env vars from server configuration
 - Verify `POST /run-now` logs show news API POST and `/news/...` fetches only
+
+## [2026-08-02 20:23] - CONFIG
+
+### Changes
+- Added production-oriented `.env.example` aligned with `backend/app/core/config.py`
+- Documented Docker defaults: `/data` SQLite path, `RUN_ON_STARTUP=false`, Prompt Hub `:prod` tag
+- Included `ALPHASIGNAL_NEWS_DETAIL_API_URL` and placeholder guidance for required secrets
+
+### Files Modified
+- `.env.example`
+- `README.md`
+- `DEVELOPMENT.md`
+
+### Rationale
+Production deploys need a complete, secret-free template matching current settings (official news + detail APIs, LangSmith summarizer prompt, SMTP, scheduler).
+
+### Breaking Changes
+None
+
+### Next Steps
+- Copy `.env.example` to server secrets / Dokploy env and fill `CHANGE_ME` values
+- Confirm persistent volume is mounted at `/data`

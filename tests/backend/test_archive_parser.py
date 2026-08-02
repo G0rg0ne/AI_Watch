@@ -19,11 +19,13 @@ SAMPLE_OFFICIAL_NEWS_API_JSON = """
     {
       "news_id": "eb246d3a-921a-4a55-9e5b-dd318647604d",
       "title": "Anthropic's Claude Beats ChemDraw at Reading Molecular Spectra Without Chemistry Training",
+      "slug": "anthropic-s-claude-beats-chemdraw-at-reading-molecular-spectra-without",
       "publish_time": "2026-06-05T19:27:21.000Z"
     },
     {
       "news_id": "a6913e64-22c0-4f7a-a249-d3b18c8beb85",
       "title": "OpenAI's Codex Gains a Personal Dashboard Tracking Your Token Usage",
+      "slug": "openai-s-codex-gains-a-personal-dashboard-tracking-your-token-usage",
       "publish_time": "2026-06-04T23:16:03.000Z"
     }
   ]
@@ -40,9 +42,58 @@ SAMPLE_ARTICLE_PAGE_HTML = (
 def test_parse_official_news_api_json_builds_news_urls() -> None:
     entries = parse_archive_entries(SAMPLE_OFFICIAL_NEWS_API_JSON)
     assert len(entries) == 2
-    assert entries[0].url.startswith("https://alphasignal.ai/news/")
+    assert entries[0].url == (
+        "https://alphasignal.ai/news/"
+        "anthropic-s-claude-beats-chemdraw-at-reading-molecular-spectra-without"
+    )
     assert entries[0].published_at > entries[1].published_at
     assert "Anthropic's Claude" in entries[0].title
+
+
+def test_parse_official_news_api_prefers_api_slug_over_title_truncation() -> None:
+    """Long titles must use the official API slug, not a mid-word 70-char cut."""
+    payload = """
+    {
+      "metadata": {"total_records": 1, "total_pages": 1, "current_page": 1, "limit": 1},
+      "data": [
+        {
+          "news_id": "6857db7a-4505-44e6-9575-1e4807c1cae0",
+          "title": "Google's Gemini Enterprise Agent Platform Now Catches Silent AI Failures in Production",
+          "slug": "google-s-gemini-enterprise-agent-platform-now-catches-silent-ai-failures-in",
+          "publish_time": "2026-07-31T17:15:02.000Z"
+        }
+      ]
+    }
+    """
+    entries = parse_archive_entries(payload)
+    assert len(entries) == 1
+    assert entries[0].url == (
+        "https://alphasignal.ai/news/"
+        "google-s-gemini-enterprise-agent-platform-now-catches-silent-ai-failures-in"
+    )
+    # Title-derived truncation would wrongly end mid-word at "...failur"
+    assert "failur/" not in entries[0].url + "/"
+    assert entries[0].url.endswith("failures-in")
+
+
+def test_parse_official_news_api_falls_back_to_title_slug_when_missing() -> None:
+    payload = """
+    {
+      "metadata": {"total_records": 1, "total_pages": 1, "current_page": 1, "limit": 1},
+      "data": [
+        {
+          "news_id": "a6913e64-22c0-4f7a-a249-d3b18c8beb85",
+          "title": "OpenAI's Codex Gains a Personal Dashboard",
+          "publish_time": "2026-06-04T23:16:03.000Z"
+        }
+      ]
+    }
+    """
+    entries = parse_archive_entries(payload)
+    assert len(entries) == 1
+    assert entries[0].url == (
+        "https://alphasignal.ai/news/openai-s-codex-gains-a-personal-dashboard"
+    )
 
 
 def test_parse_archive_entries_returns_empty_for_non_json() -> None:

@@ -26,7 +26,7 @@ Daily Python worker that scans the AlphaSignal news API, detects new article pub
 ```
 APScheduler (daily) → AlphaSignalAgent.run()
   → httpx POST: api.alphasignal.ai/api/news
-  → archive_parser: extract title + /news/... URL + publish_time from each row
+  → archive_parser: extract title + API slug (/news/... URL) + publish_time from each row
   → PublicationMemory.find_unseen_since()   ← SQLite dedup
      ├─ Already seen → return status=skipped, no email
      └─ New → httpx GET: api.alphasignal.ai/api/news/detail?slug=...

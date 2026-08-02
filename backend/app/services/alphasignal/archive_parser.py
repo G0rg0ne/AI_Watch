@@ -36,7 +36,13 @@ def build_news_article_slug(title: str, max_length: int = NEWS_SLUG_MAX_LENGTH) 
 def build_news_article_url(title: str, base_url: str = ARCHIVE_BASE_URL) -> str:
     """Build the public AlphaSignal article URL from a title slug."""
     slug = build_news_article_slug(title)
-    return urljoin(base_url, f"{NEWS_ARTICLE_PATH}/{slug}")
+    return build_news_article_url_from_slug(slug, base_url)
+
+
+def build_news_article_url_from_slug(slug: str, base_url: str = ARCHIVE_BASE_URL) -> str:
+    """Build the public AlphaSignal article URL from an official API slug."""
+    cleaned = slug.strip().strip("/")
+    return urljoin(base_url, f"{NEWS_ARTICLE_PATH}/{cleaned}")
 
 
 def is_news_article_url(url: str) -> bool:
@@ -93,9 +99,14 @@ def _parse_official_news_item(item: dict, base_url: str) -> ArchiveEntry | None:
         logger.debug("Skipping official news API row: %s", exc)
         return None
     cleaned_title = str(title).strip()
+    api_slug = item.get("slug")
+    if isinstance(api_slug, str) and api_slug.strip():
+        article_url = build_news_article_url_from_slug(api_slug, base_url)
+    else:
+        article_url = build_news_article_url(cleaned_title, base_url)
     return ArchiveEntry(
         title=cleaned_title,
-        url=build_news_article_url(cleaned_title, base_url),
+        url=article_url,
         published_at=published_at,
         raw_text=cleaned_title,
     )
