@@ -233,10 +233,11 @@ pip install -r backend/requirements.txt
 pytest
 ```
 
-Tests cover official news API parsing (including API `slug` preference over title truncation), news slug generation, article page HTML extraction, newsletter parsing, summarizer OpenAI calls, memory deduplication, batch multi-edition agent runs, start-date filtering, AlphaSignal client helpers, and agent skip/process flows (mocked AlphaSignal client, OpenAI, SMTP).
+Tests cover official news API parsing (including API `slug` preference over title truncation), news slug generation, article page HTML extraction, newsletter parsing, summarizer OpenAI calls, memory deduplication, batch multi-edition agent runs, start-date filtering, AlphaSignal client helpers, IPv4-only SMTP connect, and agent skip/process flows (mocked AlphaSignal client, OpenAI, SMTP).
 
 ## Deployment Notes
 
+- SMTP connects over **IPv4 only** (`IPv4SMTP`) so pods without a working IPv6 route do not fail with `OSError: [Errno 101] Network is unreachable` when `smtp.gmail.com` returns AAAA first.
 - Mount a persistent volume at `/data` so publication memory survives restarts.
 - The official news API requires `POST` for listings and `GET /api/news/detail?slug=...` for article HTML (both on `api.alphasignal.ai`).
 - Public `https://alphasignal.ai/news/...` pages may return `403` from datacenter IPs; the agent uses the detail API instead.

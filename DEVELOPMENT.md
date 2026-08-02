@@ -1,5 +1,28 @@
 # Development Log
 
+## [2026-08-02 21:20] - BUGFIX
+
+### Changes
+- SMTP client now connects over IPv4 only via `IPv4SMTP` (`socket.AF_INET` in `getaddrinfo` / `_get_socket`)
+- Avoids `OSError: [Errno 101] Network is unreachable` when the resolver prefers AAAA for `smtp.gmail.com` but the pod/node has no IPv6 route
+- Added unit tests for IPv4 socket selection and `SmtpEmailSender` wiring
+
+### Files Modified
+- `backend/app/services/alphasignal/email_sender.py`
+- `tests/backend/test_email_sender.py`
+- `README.md`
+- `DEVELOPMENT.md`
+
+### Rationale
+k3s pods were failing at `smtplib.SMTP(smtp.gmail.com, 587)` because `socket.create_connection` tried IPv6 first. Auth/password was never reached. Forcing A-record/IPv4 connect keeps STARTTLS hostname verification intact via the SMTP host string.
+
+### Breaking Changes
+None
+
+### Next Steps
+- Build/push a new image tag and bump it in the deploy repo `overlays/prod/kustomization.yaml` (not in this repo)
+- Rotate the Gmail app password (no spaces in the secret) and confirm IPv4 SMTP connect before `/run-now`
+
 ## [2026-08-02 20:50] - BUGFIX
 
 ### Changes
