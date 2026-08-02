@@ -16,9 +16,7 @@ def _test_settings(**overrides: object) -> Settings:
     base = {
         "openai_api_key": "test-openai-key",
         "openai_model": "gpt-4o-mini",
-        "smtp_host": "smtp.test.local",
-        "smtp_user": "test-user",
-        "smtp_password": "test-password",
+        "resend_api_key": "re_test_key",
         "email_from": "from@test.local",
         "email_to": "to@test.local",
         "langsmith_summarizer_prompt": "alphasignal-newsletter-summarizer:prod",

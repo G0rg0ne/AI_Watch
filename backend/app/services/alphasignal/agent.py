@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.config import Settings, get_settings
 from backend.app.services.alphasignal.archive_parser import parse_archive_entries
-from backend.app.services.alphasignal.email_sender import SmtpEmailSender
+from backend.app.services.alphasignal.email_sender import ResendEmailSender
 from backend.app.services.alphasignal.memory import PublicationMemory
 from backend.app.services.alphasignal.newsletter_parser import parse_newsletter
 from backend.app.services.alphasignal.summarizer import NewsletterSummarizer
@@ -28,14 +28,14 @@ class AlphaSignalAgent:
         settings: Settings | None = None,
         alphasignal_client: AlphaSignalClient | None = None,
         summarizer: NewsletterSummarizer | None = None,
-        email_sender: SmtpEmailSender | None = None,
+        email_sender: ResendEmailSender | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.db = db
         self.alphasignal = alphasignal_client or AlphaSignalClient(self.settings)
         self.memory = PublicationMemory(db)
         self.summarizer = summarizer or NewsletterSummarizer(self.settings)
-        self.email_sender = email_sender or SmtpEmailSender(self.settings)
+        self.email_sender = email_sender or ResendEmailSender(self.settings)
 
     def _process_entry(self, entry: ArchiveEntry) -> None:
         """Fetch, summarize, and email one newsletter edition."""

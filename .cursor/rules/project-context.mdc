@@ -16,7 +16,7 @@ Daily Python worker that scans the AlphaSignal news API, detects new article pub
 | Summarization | OpenAI (configurable model, default `gpt-4o-mini`) |
 | Observability | LangSmith (`@traceable_step`) |
 | Memory / dedup | SQLite via SQLAlchemy |
-| Email | Generic SMTP |
+| Email | Resend (HTTPS API via httpx) |
 | Scheduler | APScheduler (internal daily cron) |
 | Health API | FastAPI + Uvicorn |
 | Packaging | Docker (persistent `/data` volume for SQLite) |
@@ -33,7 +33,7 @@ APScheduler (daily) → AlphaSignalAgent.run()
               → archive_parser: extract articleDetails HTML from JSON
               → newsletter_parser: highlights + detailed items + links
               → NewsletterSummarizer (OpenAI)
-              → SmtpEmailSender
+              → ResendEmailSender
               → PublicationMemory.mark_seen()
   → LangSmith traces every step via @traceable_step
 ```
@@ -53,7 +53,7 @@ backend/app/
       newsletter_parser.py
       memory.py           # PublicationMemory (SQLite)
       summarizer.py       # OpenAI
-      email_sender.py     # SMTP
+      email_sender.py     # Resend HTTPS API
       alphasignal_client.py
   jobs/
     scheduler.py          # APScheduler + FastAPI startup

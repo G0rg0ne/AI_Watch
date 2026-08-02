@@ -1,6 +1,6 @@
 # AI Watch - AlphaSignal News Agent
 
-Daily AI/ML news agent that monitors the [AlphaSignal homepage](https://alphasignal.ai/), detects new article publications, extracts headlines and summaries, generates an OpenAI digest, and emails it via SMTP only when a new publication is found.
+Daily AI/ML news agent that monitors the [AlphaSignal homepage](https://alphasignal.ai/), detects new article publications, extracts headlines and summaries, generates an OpenAI digest, and emails it via Resend only when a new publication is found.
 
 ## Technology Stack
 
@@ -13,7 +13,7 @@ Daily AI/ML news agent that monitors the [AlphaSignal homepage](https://alphasig
 | Summarization | OpenAI |
 | Observability | LangSmith |
 | Memory | SQLite (persistent dedup) |
-| Email | Generic SMTP |
+| Email | Resend (HTTPS API) |
 | Packaging | Docker |
 
 ## Project Structure
@@ -48,7 +48,7 @@ AI_Watch/
 5. For each eligible article (oldest first), the client fetches article HTML from the official news detail API (`GET /api/news/detail?slug=...` on `api.alphasignal.ai`).
 6. **Newsletter parser** extracts highlight titles, detailed summaries/resumes, and detail links.
 7. **LangSmith** supplies the summarization chat prompt; **OpenAI** generates an email-ready digest.
-8. **SMTP** sends one email per edition and each publication is stored in memory only after its email succeeds.
+8. **Resend** sends one email per edition (HTTPS API) and each publication is stored in memory only after its email succeeds.
 
 If multiple new articles appeared since the last run, one run sends **one separate email per edition**. Editions before `ALPHASIGNAL_START_DATE` are ignored entirely (no fetch, no email, not marked seen).
 
@@ -58,7 +58,7 @@ If multiple new articles appeared since the last run, one run sends **one separa
 
 ```bash
 cp .env.example .env
-# Edit .env with your API keys and SMTP credentials
+# Edit .env with your API keys and Resend credentials
 ```
 
 `.env.example` is the production Docker template (persistent `DATABASE_URL` under `/data`, `RUN_ON_STARTUP=false`, Prompt Hub `:prod` tag). Replace every `CHANGE_ME` value; never commit a filled `.env`.
@@ -204,12 +204,8 @@ The top-level `alphasignal_agent_run` trace includes a `trigger` input so runs a
 | `ALPHASIGNAL_ARCHIVE_LIMIT` | No | Page size for official news API pagination (default: `10`) |
 | `ALPHASIGNAL_START_DATE` | No | Only process editions with `published_at` on/after this date (`YYYY-MM-DD`, UTC date-only). Unset = no cutoff; all unseen editions are eligible |
 | `DATABASE_URL` | No | SQLite URL (default: `/data/ai_watch.db` in Docker) |
-| `SMTP_HOST` | Yes | SMTP server host |
-| `SMTP_PORT` | No | SMTP port (default: `587`) |
-| `SMTP_USER` | Yes | SMTP username |
-| `SMTP_PASSWORD` | Yes | SMTP password |
-| `SMTP_USE_TLS` | No | Use STARTTLS (default: `true`) |
-| `EMAIL_FROM` | Yes | Sender email address |
+| `RESEND_API_KEY` | Yes | Resend API key (Bearer token for `https://api.resend.com`) |
+| `EMAIL_FROM` | Yes | Verified Resend sender (e.g. `AI Watch <digest@yourdomain.com>` or `onboarding@resend.dev` for smoke tests) |
 | `EMAIL_TO` | Yes | Recipient email address |
 | `RUN_HOUR_UTC` | No | Daily run hour UTC (default: `8`) |
 | `RUN_MINUTE_UTC` | No | Daily run minute UTC (default: `0`) |
@@ -233,16 +229,17 @@ pip install -r backend/requirements.txt
 pytest
 ```
 
-Tests cover official news API parsing (including API `slug` preference over title truncation), news slug generation, article page HTML extraction, newsletter parsing, summarizer OpenAI calls, memory deduplication, batch multi-edition agent runs, start-date filtering, AlphaSignal client helpers, IPv4-only SMTP connect, and agent skip/process flows (mocked AlphaSignal client, OpenAI, SMTP).
+Tests cover official news API parsing (including API `slug` preference over title truncation), news slug generation, article page HTML extraction, newsletter parsing, summarizer OpenAI calls, memory deduplication, batch multi-edition agent runs, start-date filtering, AlphaSignal client helpers, Resend HTTP send, and agent skip/process flows (mocked AlphaSignal client, OpenAI, Resend).
 
 ## Deployment Notes
 
-- SMTP connects over **IPv4 only** (`IPv4SMTP`) so pods without a working IPv6 route do not fail with `OSError: [Errno 101] Network is unreachable` when `smtp.gmail.com` returns AAAA first.
+- Email uses **Resend HTTPS** (`POST https://api.resend.com/emails`) so delivery shares the same egress path as OpenAI (port 443). Remove obsolete `SMTP_*` secrets from deploy env.
+- Verify a sending domain in Resend (or use `onboarding@resend.dev` for smoke tests) before setting `EMAIL_FROM`.
 - Mount a persistent volume at `/data` so publication memory survives restarts.
 - The official news API requires `POST` for listings and `GET /api/news/detail?slug=...` for article HTML (both on `api.alphasignal.ai`).
 - Public `https://alphasignal.ai/news/...` pages may return `403` from datacenter IPs; the agent uses the detail API instead.
 - After redeploying on Hetzner/Dokploy, run `POST /run-now` and confirm logs show the news API POST and news detail API GET calls.
-- Remove obsolete env vars if still set: `ALPHASIGNAL_FETCH_MODE`, `BROWSERBASE_*`, `ALPHASIGNAL_ARCHIVE_URL`, `ALPHASIGNAL_ARCHIVE_API_URL`.
+- Remove obsolete env vars if still set: `SMTP_*`, `ALPHASIGNAL_FETCH_MODE`, `BROWSERBASE_*`, `ALPHASIGNAL_ARCHIVE_URL`, `ALPHASIGNAL_ARCHIVE_API_URL`.
 - Inject secrets via environment variables or a secrets manager; never bake them into the image.
 - LangSmith traces are available when `LANGCHAIN_API_KEY` is set.
 - Summarization prompts are pulled from LangSmith at runtime; create the prompt in Prompt Hub before the first successful digest run.

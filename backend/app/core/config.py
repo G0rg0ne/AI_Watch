@@ -45,12 +45,8 @@ class Settings(BaseSettings):
     # Database
     database_url: str = "sqlite:////data/ai_watch.db"
 
-    # SMTP
-    smtp_host: str
-    smtp_port: int = 587
-    smtp_user: str
-    smtp_password: str
-    smtp_use_tls: bool = True
+    # Email (Resend)
+    resend_api_key: str
     email_from: str
     email_to: str
 

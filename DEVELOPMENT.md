@@ -1,5 +1,40 @@
 # Development Log
 
+## [2026-08-02 21:40] - REFACTOR
+
+### Changes
+- Replaced SMTP email delivery with Resend HTTPS API (`POST https://api.resend.com/emails` via httpx)
+- Removed `SMTP_*` settings and the `IPv4SMTP` workaround; added required `RESEND_API_KEY`
+- Renamed `SmtpEmailSender` → `ResendEmailSender` (`@traceable_step("resend_send_email")`)
+- Updated tests, README, `.env.example`, and cursor rules/skills
+
+### Files Modified
+- `backend/app/core/config.py`
+- `backend/app/services/alphasignal/email_sender.py`
+- `backend/app/services/alphasignal/agent.py`
+- `tests/backend/test_email_sender.py`
+- `tests/backend/test_alphasignal_memory.py`
+- `tests/backend/test_alphasignal_client.py`
+- `tests/backend/test_summarizer.py`
+- `tests/conftest.py`
+- `.env.example`
+- `README.md`
+- `DEVELOPMENT.md`
+- `.cursor/rules/project-context.mdc`
+- `.cursor/rules/python-agent-standards.mdc`
+- `.cursor/skills/test-agent-locally/SKILL.md`
+
+### Rationale
+TCP 587 times out on Hetzner while HTTPS works. Resend uses port 443 (same egress path as OpenAI), avoiding fragile SMTP/firewall workarounds for a single digest agent.
+
+### Breaking Changes
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_USE_TLS` are no longer read
+- `RESEND_API_KEY` is now required; `EMAIL_FROM` must be a Resend-verified sender
+
+### Next Steps
+- Set `RESEND_API_KEY` / verified `EMAIL_FROM` / `EMAIL_TO` in deploy secrets and remove obsolete `SMTP_*` vars
+- Build/push a new image and confirm `POST /run-now` delivers via Resend
+
 ## [2026-08-02 21:20] - BUGFIX
 
 ### Changes

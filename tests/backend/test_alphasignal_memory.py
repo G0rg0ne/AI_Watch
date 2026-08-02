@@ -39,9 +39,7 @@ def _entry(url: str, title: str, day: int, month: int = 5) -> ArchiveEntry:
 def _test_settings(**overrides) -> Settings:
     defaults = {
         "openai_api_key": "test-openai-key",
-        "smtp_host": "smtp.test.local",
-        "smtp_user": "test-user",
-        "smtp_password": "test-password",
+        "resend_api_key": "re_test_key",
         "email_from": "from@test.local",
         "email_to": "to@test.local",
         "database_url": "sqlite:///:memory:",
@@ -191,7 +189,7 @@ def test_agent_skips_when_publication_already_seen(db_session) -> None:
     alphasignal.fetch_newsletter_content.assert_not_called()
 
 
-@patch("backend.app.services.alphasignal.agent.SmtpEmailSender")
+@patch("backend.app.services.alphasignal.agent.ResendEmailSender")
 @patch("backend.app.services.alphasignal.agent.NewsletterSummarizer")
 def test_agent_processes_new_publication(
     mock_summarizer_cls,
@@ -235,7 +233,7 @@ def test_agent_processes_new_publication(
     assert memory.is_seen(parsed_entries[0])
 
 
-@patch("backend.app.services.alphasignal.agent.SmtpEmailSender")
+@patch("backend.app.services.alphasignal.agent.ResendEmailSender")
 @patch("backend.app.services.alphasignal.agent.NewsletterSummarizer")
 def test_agent_processes_multiple_unseen_newsletters_in_one_run(
     mock_summarizer_cls,
@@ -286,7 +284,7 @@ def test_agent_processes_multiple_unseen_newsletters_in_one_run(
     assert call_urls == [older_url, newer_url]
 
 
-@patch("backend.app.services.alphasignal.agent.SmtpEmailSender")
+@patch("backend.app.services.alphasignal.agent.ResendEmailSender")
 @patch("backend.app.services.alphasignal.agent.NewsletterSummarizer")
 def test_agent_skips_editions_before_start_date(
     mock_summarizer_cls,
@@ -335,7 +333,7 @@ def test_agent_skips_editions_before_start_date(
     assert memory.is_seen(april_entry) is False
 
 
-@patch("backend.app.services.alphasignal.agent.SmtpEmailSender")
+@patch("backend.app.services.alphasignal.agent.ResendEmailSender")
 @patch("backend.app.services.alphasignal.agent.NewsletterSummarizer")
 def test_agent_processes_only_unseen_entries_when_mixed(
     mock_summarizer_cls,
@@ -380,7 +378,7 @@ def test_agent_processes_only_unseen_entries_when_mixed(
     assert memory.is_seen(seen_entry)
 
 
-@patch("backend.app.services.alphasignal.agent.SmtpEmailSender")
+@patch("backend.app.services.alphasignal.agent.ResendEmailSender")
 @patch("backend.app.services.alphasignal.agent.NewsletterSummarizer")
 def test_agent_continues_after_partial_failure(
     mock_summarizer_cls,

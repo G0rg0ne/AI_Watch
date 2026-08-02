@@ -22,7 +22,7 @@ mkdir data
 
 # 4. Copy and fill .env
 cp .env.example .env
-# Set OPENAI_API_KEY, TAVILY_API_KEY, SMTP_*, EMAIL_*
+# Set OPENAI_API_KEY, RESEND_API_KEY, EMAIL_FROM, EMAIL_TO
 # Set DATABASE_URL=sqlite:///./data/ai_watch.db   (local path, not /data)
 ```
 
@@ -52,7 +52,7 @@ RUN_ON_STARTUP=true python -m backend.app.jobs.scheduler
 pytest -q
 ```
 
-All tests mock Tavily, OpenAI, LangSmith, and SMTP.
+All tests mock AlphaSignal client, OpenAI, LangSmith, and Resend.
 
 ## Inspect SQLite memory
 
@@ -75,7 +75,7 @@ Traces appear in [smith.langchain.com](https://smith.langchain.com) under projec
 
 | Symptom | Likely cause |
 |---------|-------------|
-| No archive entries parsed | Tavily returned shell HTML — check raw Tavily response |
-| `status=error` on archive fetch | Invalid `TAVILY_API_KEY` or AlphaSignal blocked the request |
-| SMTP auth failure | Wrong `SMTP_USER`/`SMTP_PASSWORD` or app password needed (Gmail) |
+| No archive entries parsed | Official news API response shape changed — inspect raw JSON |
+| `status=error` on archive fetch | Network/API failure talking to `api.alphasignal.ai` |
+| Resend API error 401/403 | Wrong `RESEND_API_KEY` or unverified `EMAIL_FROM` domain |
 | SQLite path error in Docker | Mount `./data:/data` and use `DATABASE_URL=sqlite:////data/ai_watch.db` |

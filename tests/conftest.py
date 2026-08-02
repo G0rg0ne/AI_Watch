@@ -12,9 +12,7 @@ if str(ROOT) not in sys.path:
 
 # Minimal env defaults so Settings validation succeeds during tests.
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
-os.environ.setdefault("SMTP_HOST", "smtp.test.local")
-os.environ.setdefault("SMTP_USER", "test-user")
-os.environ.setdefault("SMTP_PASSWORD", "test-password")
+os.environ.setdefault("RESEND_API_KEY", "re_test_key")
 os.environ.setdefault("EMAIL_FROM", "from@test.local")
 os.environ.setdefault("EMAIL_TO", "to@test.local")
 os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")

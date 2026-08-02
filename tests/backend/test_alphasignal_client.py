@@ -14,9 +14,7 @@ from backend.app.services.alphasignal.alphasignal_client import AlphaSignalClien
 def _client(**overrides: object) -> AlphaSignalClient:
     settings = Settings(
         openai_api_key="test-key",
-        smtp_host="smtp.example.com",
-        smtp_user="user",
-        smtp_password="pass",
+        resend_api_key="re_test_key",
         email_from="from@example.com",
         email_to="to@example.com",
         **overrides,
