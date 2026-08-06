@@ -16,8 +16,13 @@ RUN pip install --no-cache-dir -r /app/backend/requirements.txt
 COPY backend/ /app/backend/
 COPY shared/ /app/shared/
 
-RUN mkdir -p /data
+RUN mkdir -p /data \
+    && groupadd --gid 1000 app \
+    && useradd --uid 1000 --gid app --home-dir /app --shell /usr/sbin/nologin app \
+    && chown -R app:app /app /data
 
-EXPOSE 8000
+USER app
 
-CMD ["python", "-m", "backend.app.jobs.scheduler"]
+# ENTRYPOINT so CronJob/Compose can append args (e.g. --trigger cronjob)
+ENTRYPOINT ["python", "-m", "backend.app.jobs.run_daily_alphasignal"]
+CMD []

@@ -5,7 +5,7 @@ alwaysApply: true
 
 # AI Watch — AlphaSignal News Agent
 
-Daily Python worker that scans the AlphaSignal news API, detects new article publications, and emails an AI-generated digest.
+One-shot Python worker that scans the AlphaSignal news API, compares publications against a SQLite dedup store, and emails an AI-generated digest for unseen editions. Designed to run as a Kubernetes CronJob (or any external cron).
 
 ## Tech stack
 
@@ -17,14 +17,14 @@ Daily Python worker that scans the AlphaSignal news API, detects new article pub
 | Observability | LangSmith (`@traceable_step`) |
 | Memory / dedup | SQLite via SQLAlchemy |
 | Email | Resend (HTTPS API via httpx) |
-| Scheduler | APScheduler (internal daily cron) |
-| Health API | FastAPI + Uvicorn |
 | Packaging | Docker (persistent `/data` volume for SQLite) |
+| Production schedule | External (Kubernetes CronJob / system cron) |
 
 ## Agent pipeline
 
 ```
-APScheduler (daily) → AlphaSignalAgent.run()
+External cron / CronJob → python -m backend.app.jobs.run_daily_alphasignal
+  → AlphaSignalAgent.run()
   → httpx POST: api.alphasignal.ai/api/news
   → archive_parser: extract title + API slug (/news/... URL) + publish_time from each row
   → PublicationMemory.find_unseen_since()   ← SQLite dedup
@@ -35,6 +35,7 @@ APScheduler (daily) → AlphaSignalAgent.run()
               → NewsletterSummarizer (OpenAI)
               → ResendEmailSender
               → PublicationMemory.mark_seen()
+  → exit 0 (skipped/processed) or 1 (error)
   → LangSmith traces every step via @traceable_step
 ```
 
@@ -56,20 +57,19 @@ backend/app/
       email_sender.py     # Resend HTTPS API
       alphasignal_client.py
   jobs/
-    scheduler.py          # APScheduler + FastAPI startup
-    run_daily_alphasignal.py  # one-shot CLI entrypoint
-  main.py                 # GET /health  POST /run-now
+    run_daily_alphasignal.py  # one-shot CLI / CronJob entrypoint
 shared/schemas/alphasignal.py  # ArchiveEntry, NewsItem, NewsletterDigest, RunResult
 tests/backend/
 Dockerfile / docker-compose.yml
+DEPLOYMENT.md             # Kubernetes CronJob + ArgoCD guide
 .env.example
 ```
 
 ## Key conventions
 
 - All secrets come from `.env` / environment; never hardcode them.
-- `DATABASE_URL=sqlite:////data/ai_watch.db` inside Docker; mount `./data:/data`.
+- `DATABASE_URL=sqlite:////data/ai_watch.db` inside Docker; mount `./data:/data` (or a PVC at `/data`).
 - Dedup key = `sha256(url | title | published_at.isoformat())`.
 - Every new service step must be wrapped with `@traceable_step("step_name")`.
 - Official news API body: `{"page":1,"limit":N,"sort":"latest","timeframe":"latest"}`.
-- `RUN_ON_STARTUP=true` triggers an immediate run when the container starts.
+- Docker `ENTRYPOINT` runs the one-shot job and exits; schedule externally (see `DEPLOYMENT.md`).

@@ -50,15 +50,6 @@ class Settings(BaseSettings):
     email_from: str
     email_to: str
 
-    # Scheduler
-    run_hour_utc: int = Field(default=8, ge=0, le=23)
-    run_minute_utc: int = Field(default=0, ge=0, le=59)
-    run_on_startup: bool = False
-
-    # App
-    app_host: str = "0.0.0.0"
-    app_port: int = 8000
-
 
 @lru_cache
 def get_settings() -> Settings:

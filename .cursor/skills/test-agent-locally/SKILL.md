@@ -26,10 +26,12 @@ cp .env.example .env
 # Set DATABASE_URL=sqlite:///./data/ai_watch.db   (local path, not /data)
 ```
 
-## One-shot run (no scheduler)
+## One-shot run
 
 ```bash
 python -m backend.app.jobs.run_daily_alphasignal
+# Optional LangSmith trigger label:
+python -m backend.app.jobs.run_daily_alphasignal --trigger cronjob
 ```
 
 Expected output:
@@ -37,14 +39,15 @@ Expected output:
 - `status=skipped` → already seen, no email
 - `status=error` → check logs for parse/network failure
 
-## Run with scheduler + health API
+Exit codes: `0` for skipped/processed, `1` for error.
+
+## Docker one-shot
 
 ```bash
-RUN_ON_STARTUP=true python -m backend.app.jobs.scheduler
+docker compose run --rm ai-watch
 ```
 
-- Health: `http://localhost:8000/health` — shows next scheduled run time
-- Manual trigger: `curl -X POST http://localhost:8000/run-now`
+The container exits when the job finishes (no long-running server).
 
 ## Run tests (no network, all mocked)
 

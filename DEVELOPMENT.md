@@ -1,5 +1,64 @@
 # Development Log
 
+## [2026-08-06 20:20] - DOCS
+
+### Changes
+- Clarified in `DEPLOYMENT.md` that the CronJob runs the CI-built Docker image; Python is inside the container, not on cluster nodes
+
+### Files Modified
+- `DEPLOYMENT.md`
+
+### Rationale
+The architecture diagram showed only the `python -m ...` command, which could be read as requiring host Python instead of the published image.
+
+### Breaking Changes
+None
+
+### Next Steps
+None
+
+## [2026-08-06 20:10] - REFACTOR
+
+### Changes
+- Converted the app from an always-on APScheduler + FastAPI process to a pure one-shot worker suitable for Kubernetes CronJob
+- Deleted `backend/app/jobs/scheduler.py` and `backend/app/main.py` (`/health`, `/run-now`)
+- Removed settings: `RUN_HOUR_UTC`, `RUN_MINUTE_UTC`, `RUN_ON_STARTUP`, `APP_HOST`, `APP_PORT`
+- Hardened `run_daily_alphasignal.py` with `--trigger` argparse and richer summary logging (`processed` / `failed` counts)
+- Dockerfile now runs the one-shot job as non-root user `app` (uid 1000) via `ENTRYPOINT` (so CronJob/Compose can append `--trigger`); dropped `EXPOSE 8000`
+- Removed `fastapi`, `uvicorn`, and `apscheduler` from requirements
+- `docker compose` is a one-shot runner (`docker compose run --rm ai-watch`)
+- Added `DEPLOYMENT.md` with PVC, Sealed Secrets, CronJob, and ArgoCD Application guidance (manifests not committed)
+- Recreated `.env.example`; updated README, project-context rule, and test-agent-locally skill
+
+### Files Modified
+- `backend/app/jobs/scheduler.py` (deleted)
+- `backend/app/main.py` (deleted)
+- `backend/app/core/config.py`
+- `backend/app/jobs/run_daily_alphasignal.py`
+- `backend/requirements.txt`
+- `Dockerfile`
+- `docker-compose.yml`
+- `tests/backend/test_alphasignal_memory.py`
+- `DEPLOYMENT.md` (new)
+- `.env.example` (new)
+- `README.md`
+- `DEVELOPMENT.md`
+- `.cursor/rules/project-context.mdc`
+- `.cursor/skills/test-agent-locally/SKILL.md`
+
+### Rationale
+Scheduling belongs to the cluster (CronJob + ArgoCD). Keeping an internal APScheduler and HTTP API forced a long-lived Deployment, PVC concurrency complexity, and unused deps. Dedup against SQLite already existed; each launch now fetches news, compares to `seen_publications`, emails only unseen editions, and exits.
+
+### Breaking Changes
+- Docker `CMD` no longer starts a health API on port 8000
+- `POST /run-now` and `GET /health` are gone; use `kubectl create job --from=cronjob/...` or the CLI
+- Env vars `RUN_HOUR_UTC`, `RUN_MINUTE_UTC`, `RUN_ON_STARTUP`, `APP_HOST`, `APP_PORT` are ignored
+- `fastapi` / `uvicorn` / `apscheduler` are no longer installed
+
+### Next Steps
+- Tag and publish a new image, then follow `DEPLOYMENT.md` to wire CronJob + ArgoCD + Sealed Secrets
+- Trigger a manual Job and confirm LangSmith traces show `trigger=cronjob`
+
 ## [2026-08-02 21:40] - REFACTOR
 
 ### Changes

@@ -1,20 +1,19 @@
 # AI Watch - AlphaSignal News Agent
 
-Daily AI/ML news agent that monitors the [AlphaSignal homepage](https://alphasignal.ai/), detects new article publications, extracts headlines and summaries, generates an OpenAI digest, and emails it via Resend only when a new publication is found.
+One-shot AI/ML news agent that monitors [AlphaSignal](https://alphasignal.ai/), detects new article publications against a SQLite dedup store, extracts headlines and summaries, generates an OpenAI digest, and emails it via Resend only when unseen publications are found. Designed to run under an **external scheduler** (Kubernetes CronJob or system cron).
 
 ## Technology Stack
 
 | Component | Technology |
 |-----------|------------|
 | Runtime | Python 3.11 |
-| API / Health | FastAPI + Uvicorn |
-| Scheduler | APScheduler (internal daily cron) |
 | Web retrieval | httpx (official news API listing + detail API on `api.alphasignal.ai`) |
 | Summarization | OpenAI |
 | Observability | LangSmith |
 | Memory | SQLite (persistent dedup) |
 | Email | Resend (HTTPS API) |
 | Packaging | Docker |
+| Production schedule | External (Kubernetes CronJob / system cron) |
 
 ## Project Structure
 
@@ -26,14 +25,14 @@ AI_Watch/
 │   │   ├── db/database.py            # SQLite engine
 │   │   ├── models/seen_publication.py
 │   │   ├── services/alphasignal/   # Agent services
-│   │   ├── jobs/                   # Scheduler + daily job
-│   │   └── main.py                 # Health API
+│   │   └── jobs/                   # One-shot daily job
 │   └── requirements.txt
 ├── shared/schemas/alphasignal.py   # Shared Pydantic models
 ├── tests/backend/                  # Unit tests
 ├── .github/workflows/              # CI image publishing
 ├── Dockerfile
 ├── docker-compose.yml
+├── DEPLOYMENT.md                   # Kubernetes CronJob + ArgoCD guide
 ├── .env.example
 ├── README.md
 └── DEVELOPMENT.md
@@ -41,7 +40,7 @@ AI_Watch/
 
 ## How It Works
 
-1. **Daily scheduler** triggers the agent at the configured UTC time.
+1. An **external scheduler** (Kubernetes CronJob, system cron, or a manual CLI run) invokes the one-shot job.
 2. **AlphaSignal client** POSTs to the official news API (`https://api.alphasignal.ai/api/news`) via `httpx` (paginated when `ALPHASIGNAL_START_DATE` is set for backfill).
 3. **Archive parser** extracts publication title, official `slug` (for `/news/...` URL), and `publish_time` from each API row (falls back to a title-derived slug only when `slug` is missing).
 4. **Memory (SQLite)** finds every unseen publication on or after the optional start date.
@@ -49,6 +48,7 @@ AI_Watch/
 6. **Newsletter parser** extracts highlight titles, detailed summaries/resumes, and detail links.
 7. **LangSmith** supplies the summarization chat prompt; **OpenAI** generates an email-ready digest.
 8. **Resend** sends one email per edition (HTTPS API) and each publication is stored in memory only after its email succeeds.
+9. The process **exits** (`0` for skipped/processed, `1` for error).
 
 If multiple new articles appeared since the last run, one run sends **one separate email per edition**. Editions before `ALPHASIGNAL_START_DATE` are ignored entirely (no fetch, no email, not marked seen).
 
@@ -61,7 +61,7 @@ cp .env.example .env
 # Edit .env with your API keys and Resend credentials
 ```
 
-`.env.example` is the production Docker template (persistent `DATABASE_URL` under `/data`, `RUN_ON_STARTUP=false`, Prompt Hub `:prod` tag). Replace every `CHANGE_ME` value; never commit a filled `.env`.
+`.env.example` is the production Docker template (persistent `DATABASE_URL` under `/data`, Prompt Hub `:prod` tag). Replace every `CHANGE_ME` value; never commit a filled `.env`.
 
 ### 2. Local development (without Docker)
 
@@ -79,31 +79,21 @@ mkdir data
 
 Set `DATABASE_URL=sqlite:///./data/ai_watch.db` in `.env` for local runs (Docker uses `/data`).
 
-Run once manually:
+Run once:
 
 ```bash
 python -m backend.app.jobs.run_daily_alphasignal
+# Optional: set LangSmith trigger label
+python -m backend.app.jobs.run_daily_alphasignal --trigger cronjob
 ```
 
-Run with scheduler + health API:
+### 3. Docker (one-shot)
 
 ```bash
-python -m backend.app.jobs.scheduler
+docker compose run --rm ai-watch
 ```
 
-### 3. Docker (recommended)
-
-```bash
-docker compose up --build
-```
-
-Health check: [http://localhost:8000/health](http://localhost:8000/health)
-
-Manual trigger (testing):
-
-```bash
-curl -X POST http://localhost:8000/run-now
-```
+The container runs the job and exits. Mount `./data:/data` keeps SQLite across runs.
 
 ### 4. Publish to Docker Hub
 
@@ -140,7 +130,7 @@ docker build -t YOUR_DOCKERHUB_USER/ai-watch:latest .
 docker push YOUR_DOCKERHUB_USER/ai-watch:latest
 ```
 
-Deploy the image with `.env` secrets injected at runtime and a persistent volume mounted at `/data`.
+Deploy the image with secrets injected at runtime and a persistent volume mounted at `/data`. For Kubernetes CronJob + ArgoCD, see **[DEPLOYMENT.md](DEPLOYMENT.md)**.
 
 ## LangSmith summarizer prompt
 
@@ -181,10 +171,8 @@ The top-level `alphasignal_agent_run` trace includes a `trigger` input so runs a
 
 | Trigger | Source |
 |---------|--------|
-| `cli` | `python -m backend.app.jobs.run_daily_alphasignal` |
-| `scheduler` | Daily APScheduler cron job |
-| `startup` | Immediate run when `RUN_ON_STARTUP=true` |
-| `manual_api` | `POST /run-now` |
+| `cli` | `python -m backend.app.jobs.run_daily_alphasignal` (default) |
+| `cronjob` | Kubernetes CronJob / CLI with `--trigger cronjob` |
 | `direct` | Direct `AlphaSignalAgent.run()` or `run_alphasignal_agent()` call without an explicit trigger |
 
 ## Environment Variables
@@ -207,20 +195,8 @@ The top-level `alphasignal_agent_run` trace includes a `trigger` input so runs a
 | `RESEND_API_KEY` | Yes | Resend API key (Bearer token for `https://api.resend.com`) |
 | `EMAIL_FROM` | Yes | Verified Resend sender (e.g. `AI Watch <digest@yourdomain.com>` or `onboarding@resend.dev` for smoke tests) |
 | `EMAIL_TO` | Yes | Recipient email address |
-| `RUN_HOUR_UTC` | No | Daily run hour UTC (default: `8`) |
-| `RUN_MINUTE_UTC` | No | Daily run minute UTC (default: `0`) |
-| `RUN_ON_STARTUP` | No | Run immediately on container start (default: `false`) |
-| `APP_HOST` | No | Health API host (default: `0.0.0.0`) |
-| `APP_PORT` | No | Health API port (default: `8000`) |
 
-## API Endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/health` | Health check and next scheduled run |
-| `POST` | `/run-now` | Manually trigger one agent run |
-
-Interactive docs: [http://localhost:8000/docs](http://localhost:8000/docs)
+Removed (no longer used): `RUN_HOUR_UTC`, `RUN_MINUTE_UTC`, `RUN_ON_STARTUP`, `APP_HOST`, `APP_PORT`, and the FastAPI `/health` + `/run-now` endpoints.
 
 ## Testing
 
@@ -233,18 +209,17 @@ Tests cover official news API parsing (including API `slug` preference over titl
 
 ## Deployment Notes
 
-- Email uses **Resend HTTPS** (`POST https://api.resend.com/emails`) so delivery shares the same egress path as OpenAI (port 443). Remove obsolete `SMTP_*` secrets from deploy env.
+- See **[DEPLOYMENT.md](DEPLOYMENT.md)** for Kubernetes CronJob, PVC-backed SQLite, Sealed Secrets, and ArgoCD Application examples.
+- Email uses **Resend HTTPS** (`POST https://api.resend.com/emails`) so delivery shares the same egress path as OpenAI (port 443).
 - Verify a sending domain in Resend (or use `onboarding@resend.dev` for smoke tests) before setting `EMAIL_FROM`.
-- Mount a persistent volume at `/data` so publication memory survives restarts.
+- Mount a persistent volume at `/data` so publication memory survives restarts / Job pods.
 - The official news API requires `POST` for listings and `GET /api/news/detail?slug=...` for article HTML (both on `api.alphasignal.ai`).
 - Public `https://alphasignal.ai/news/...` pages may return `403` from datacenter IPs; the agent uses the detail API instead.
-- After redeploying on Hetzner/Dokploy, run `POST /run-now` and confirm logs show the news API POST and news detail API GET calls.
-- Remove obsolete env vars if still set: `SMTP_*`, `ALPHASIGNAL_FETCH_MODE`, `BROWSERBASE_*`, `ALPHASIGNAL_ARCHIVE_URL`, `ALPHASIGNAL_ARCHIVE_API_URL`.
-- Inject secrets via environment variables or a secrets manager; never bake them into the image.
+- Inject secrets via environment variables, Sealed Secrets, or a secrets manager; never bake them into the image.
 - LangSmith traces are available when `LANGCHAIN_API_KEY` is set.
 - Summarization prompts are pulled from LangSmith at runtime; create the prompt in Prompt Hub before the first successful digest run.
 - OpenAI calls use LangSmith's `wrap_openai` client wrapper so Monitoring shows **model name** and **token usage** (prompt/completion/total) on LLM runs. Pipeline steps still use `@traceable_step`; only runs that call OpenAI (non-skipped) appear in usage charts.
-- Set `RUN_ON_STARTUP=true` if you want an immediate run when the container starts.
+- Pin CronJob images to immutable tags (not `latest`) for deterministic ArgoCD syncs.
 
 ## Recent Changes
 

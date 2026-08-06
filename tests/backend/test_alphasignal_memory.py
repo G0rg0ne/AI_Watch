@@ -162,11 +162,11 @@ def test_run_alphasignal_agent_passes_trace_trigger(db_session) -> None:
             return_value=RunResult(status="skipped", message="No new publication."),
         ) as mock_run,
     ):
-        result = run_alphasignal_agent(db_session, trigger="manual_api")
+        result = run_alphasignal_agent(db_session, trigger="cronjob")
 
     assert result.status == "skipped"
     mock_init.assert_called_once_with(db=db_session)
-    mock_run.assert_called_once_with(trigger="manual_api")
+    mock_run.assert_called_once_with(trigger="cronjob")
 
 
 def test_agent_skips_when_publication_already_seen(db_session) -> None:
