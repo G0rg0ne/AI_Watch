@@ -1,5 +1,27 @@
 # Development Log
 
+## [2026-09-17 21:14] - BUGFIX
+
+### Changes
+- Fixed `sanitize_json_payload()` so it only strips invalid markdown-style `\_` escapes and preserves valid JSON `\\_` (escaped backslash + underscore), which previously caused `JSONDecodeError: Invalid \escape` on detail API responses
+- Updated `extract_article_html_from_detail_api()` to read the current detail API shape (`data.content.summary_html` + `data.content.html`) while keeping legacy `data.articleDetails` support
+- Added regression tests for both sanitizer cases and the new content shape
+
+### Files Modified
+- `backend/app/services/alphasignal/archive_parser.py`
+- `tests/backend/test_archive_parser.py`
+- `tests/backend/test_alphasignal_client.py`
+- `DEVELOPMENT.md`
+
+### Rationale
+AlphaSignal's detail API responses include valid `\\_` sequences inside article HTML and now nest HTML under `data.content` instead of `data.articleDetails`. The naive sanitizer and legacy extractor caused every eligible newsletter fetch to fail.
+
+### Breaking Changes
+None
+
+### Next Steps
+None
+
 ## [2026-08-06 20:20] - DOCS
 
 ### Changes

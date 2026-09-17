@@ -100,3 +100,27 @@ def test_fetch_newsletter_content_fetches_news_detail_api() -> None:
     mock_fetch.assert_called_once_with(
         "https://api.alphasignal.ai/api/news/detail?slug=test-article"
     )
+
+
+def test_fetch_newsletter_content_fetches_content_shape_detail_api() -> None:
+    """Detail API now returns HTML under data.content instead of articleDetails."""
+    client = _client()
+    article_url = "https://alphasignal.ai/news/test-article"
+    detail_payload = {
+        "success": True,
+        "data": {
+            "content": {
+                "summary_html": "<ul><li>Takeaway</li></ul>",
+                "html": "<p>Article body</p>",
+            }
+        },
+    }
+
+    with patch.object(client, "_fetch_url", return_value=json.dumps(detail_payload)) as mock_fetch:
+        content = client.fetch_newsletter_content(article_url)
+
+    assert "<p>Article body</p>" in content
+    assert "<li>Takeaway</li>" in content
+    mock_fetch.assert_called_once_with(
+        "https://api.alphasignal.ai/api/news/detail?slug=test-article"
+    )

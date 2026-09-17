@@ -1,5 +1,6 @@
 """Tests for archive parsing."""
 
+import json
 from datetime import datetime
 
 from backend.app.services.alphasignal.archive_parser import (
@@ -10,6 +11,7 @@ from backend.app.services.alphasignal.archive_parser import (
     extract_article_html_from_page,
     extract_news_slug_from_url,
     parse_archive_entries,
+    sanitize_json_payload,
 )
 
 SAMPLE_OFFICIAL_NEWS_API_JSON = """
@@ -149,6 +151,43 @@ def test_extract_article_html_from_detail_api() -> None:
     assert html is not None
     assert "<li>Takeaway one</li>" in html
     assert "<p>Article body</p>" in html
+
+
+def test_extract_article_html_from_detail_api_content_shape() -> None:
+    """Current detail API puts HTML under data.content, not articleDetails."""
+    payload = {
+        "success": True,
+        "data": {
+            "content": {
+                "summary_html": "<ul><li>Takeaway one</li></ul>",
+                "html": "<p>Article body</p>",
+                "markdown": "# ignored",
+            }
+        },
+    }
+    html = extract_article_html_from_detail_api(payload)
+    assert html is not None
+    assert "<li>Takeaway one</li>" in html
+    assert "<p>Article body</p>" in html
+
+
+def test_sanitize_json_payload_preserves_valid_double_backslash_underscore() -> None:
+    """Valid JSON ``\\\\_`` (escaped backslash + underscore) must still parse."""
+    # In a Python string, '\\\\_' is the JSON source characters \\_
+    raw = '{"cell":"INVALID\\\\_REQUEST"}'
+    sanitized = sanitize_json_payload(raw)
+    payload = json.loads(sanitized)
+    assert payload["cell"] == "INVALID\\_REQUEST"
+
+
+def test_sanitize_json_payload_fixes_invalid_single_backslash_underscore() -> None:
+    """Invalid markdown-style ``\\_`` alone should be repaired to ``_``."""
+    # Build a string that contains the two characters \ and _ (invalid JSON escape)
+    raw = '{"title":"foo\\_bar"}'
+    assert "\\_" in raw
+    sanitized = sanitize_json_payload(raw)
+    payload = json.loads(sanitized)
+    assert payload["title"] == "foo_bar"
 
 
 def test_extract_article_html_from_page_decodes_nextjs_payload() -> None:

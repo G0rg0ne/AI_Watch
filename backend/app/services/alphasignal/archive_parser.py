@@ -69,10 +69,14 @@ def parse_api_timestamp(raw_timestamp: str) -> datetime:
 
 
 def sanitize_json_payload(content: str) -> str:
-    """Undo markdown-style escaping (e.g. `\\_`) that can break JSON parsing."""
+    """Undo markdown-style escaping (e.g. `\\_`) that can break JSON parsing.
+
+    Only replaces standalone invalid ``\\_`` sequences. Valid JSON
+    ``\\\\_`` (escaped backslash + underscore) is left unchanged.
+    """
     if not content.strip().startswith("{"):
         return content
-    return content.replace("\\_", "_")
+    return re.sub(r"(?<!\\)\\_", "_", content)
 
 
 def extract_api_items(payload: dict) -> list[dict]:
@@ -141,24 +145,39 @@ def _decode_nextjs_embedded_string(raw: str) -> str:
         return raw.replace("\\n", "\n").replace('\\"', '"').replace("\\/", "/")
 
 
-def extract_article_html_from_detail_api(payload: dict) -> str | None:
-    """Extract article HTML from the official news detail API JSON response."""
-    data = payload.get("data")
-    if not isinstance(data, dict):
-        return None
-    details = data.get("articleDetails")
-    if not isinstance(details, dict):
-        return None
+def _collect_html_parts(summary: object, body: object) -> list[str]:
+    """Collect non-empty HTML summary/body strings."""
     parts: list[str] = []
-    summary = details.get("summary_html")
-    body = details.get("html_text")
     if isinstance(summary, str) and summary.strip():
         parts.append(summary.strip())
     if isinstance(body, str) and body.strip():
         parts.append(body.strip())
-    if not parts:
+    return parts
+
+
+def extract_article_html_from_detail_api(payload: dict) -> str | None:
+    """Extract article HTML from the official news detail API JSON response.
+
+    Supports the current ``data.content`` shape (``summary_html`` + ``html``)
+    and the legacy ``data.articleDetails`` shape (``summary_html`` + ``html_text``).
+    """
+    data = payload.get("data")
+    if not isinstance(data, dict):
         return None
-    return "\n".join(parts)
+
+    content = data.get("content")
+    if isinstance(content, dict):
+        parts = _collect_html_parts(content.get("summary_html"), content.get("html"))
+        if parts:
+            return "\n".join(parts)
+
+    details = data.get("articleDetails")
+    if isinstance(details, dict):
+        parts = _collect_html_parts(details.get("summary_html"), details.get("html_text"))
+        if parts:
+            return "\n".join(parts)
+
+    return None
 
 
 def extract_article_html_from_page(content: str) -> str | None:
