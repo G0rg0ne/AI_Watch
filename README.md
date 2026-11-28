@@ -7,7 +7,7 @@ One-shot AI/ML news agent that monitors [AlphaSignal](https://alphasignal.ai/), 
 | Component | Technology |
 |-----------|------------|
 | Runtime | Python 3.11 |
-| Web retrieval | httpx (official news API listing + detail API on `api.alphasignal.ai`) |
+| Web retrieval | httpx (public archive HTML on `alphasignal.ai/archive` + `/email/<id>`) |
 | Summarization | OpenAI |
 | Observability | LangSmith |
 | Memory | SQLite (persistent dedup) |
@@ -41,16 +41,16 @@ AI_Watch/
 ## How It Works
 
 1. An **external scheduler** (Kubernetes CronJob, system cron, or a manual CLI run) invokes the one-shot job.
-2. **AlphaSignal client** POSTs to the official news API (`https://api.alphasignal.ai/api/news`) via `httpx` (paginated when `ALPHASIGNAL_START_DATE` is set for backfill).
-3. **Archive parser** extracts publication title, official `slug` (for `/news/...` URL), and `publish_time` from each API row (falls back to a title-derived slug only when `slug` is missing).
-4. **Memory (SQLite)** finds every unseen publication on or after the optional start date.
-5. For each eligible article (oldest first), the client fetches article HTML from the official news detail API (`GET /api/news/detail?slug=...` on `api.alphasignal.ai`).
-6. **Newsletter parser** extracts highlight titles, detailed summaries/resumes, and detail links.
+2. **AlphaSignal client** GETs the public archive (`https://alphasignal.ai/archive?year=&month=`) via `httpx` (walks months when `ALPHASIGNAL_START_DATE` is set for backfill).
+3. **Archive parser** extracts each edition's title, `/email/<id>` URL, and publish date from the archive HTML.
+4. **Memory (SQLite)** finds every unseen publication on or after the optional start date, then the agent keeps at most the newest `ALPHASIGNAL_ARCHIVE_LIMIT` editions for this run.
+5. For each eligible edition (oldest first), the client GETs `https://alphasignal.ai/email/<id>` and extracts the `issue-mail` HTML.
+6. **Newsletter parser** extracts highlight titles, detailed summaries/resumes, and detail links (including `td[data-type]` email-table markup).
 7. **LangSmith** supplies the summarization chat prompt; **OpenAI** generates an email-ready digest.
 8. **Resend** sends one email per edition (HTTPS API) and each publication is stored in memory only after its email succeeds.
 9. The process **exits** (`0` for skipped/processed, `1` for error).
 
-If multiple new articles appeared since the last run, one run sends **one separate email per edition**. Editions before `ALPHASIGNAL_START_DATE` are ignored entirely (no fetch, no email, not marked seen).
+If multiple new editions appeared since the last run, one run sends **one separate email per edition** (capped by `ALPHASIGNAL_ARCHIVE_LIMIT`). Editions before `ALPHASIGNAL_START_DATE` are ignored entirely (no fetch, no email, not marked seen).
 
 ## Setup
 
@@ -187,16 +187,15 @@ The top-level `alphasignal_agent_run` trace includes a `trigger` input so runs a
 | `LANGCHAIN_ENDPOINT` | No | LangSmith endpoint |
 | `LANGSMITH_SUMMARIZER_PROMPT` | No | LangSmith Prompt Hub id for summarizer (default: `alphasignal-newsletter-summarizer:prod`) |
 | `ALPHASIGNAL_BASE_URL` | No | AlphaSignal site origin (default: `https://alphasignal.ai`) |
-| `ALPHASIGNAL_NEWS_API_URL` | No | Official news listing API URL; the client POSTs JSON here (default: `https://api.alphasignal.ai/api/news`) |
-| `ALPHASIGNAL_NEWS_DETAIL_API_URL` | No | Official news detail API base URL; the client GETs `?slug=...` here for article HTML (default: `https://api.alphasignal.ai/api/news/detail`) |
-| `ALPHASIGNAL_ARCHIVE_LIMIT` | No | Page size for official news API pagination (default: `10`) |
+| `ALPHASIGNAL_ARCHIVE_URL` | No | Public newsletter archive URL (default: `https://alphasignal.ai/archive`) |
+| `ALPHASIGNAL_ARCHIVE_LIMIT` | No | Max editions processed per run (default: `10`) |
 | `ALPHASIGNAL_START_DATE` | No | Only process editions with `published_at` on/after this date (`YYYY-MM-DD`, UTC date-only). Unset = no cutoff; all unseen editions are eligible |
 | `DATABASE_URL` | No | SQLite URL (default: `/data/ai_watch.db` in Docker) |
 | `RESEND_API_KEY` | Yes | Resend API key (Bearer token for `https://api.resend.com`) |
 | `EMAIL_FROM` | Yes | Verified Resend sender (e.g. `AI Watch <digest@yourdomain.com>` or `onboarding@resend.dev` for smoke tests) |
 | `EMAIL_TO` | Yes | Recipient email address |
 
-Removed (no longer used): `RUN_HOUR_UTC`, `RUN_MINUTE_UTC`, `RUN_ON_STARTUP`, `APP_HOST`, `APP_PORT`, and the FastAPI `/health` + `/run-now` endpoints.
+Removed (no longer used): `ALPHASIGNAL_NEWS_API_URL`, `ALPHASIGNAL_NEWS_DETAIL_API_URL`, `RUN_HOUR_UTC`, `RUN_MINUTE_UTC`, `RUN_ON_STARTUP`, `APP_HOST`, `APP_PORT`, and the FastAPI `/health` + `/run-now` endpoints.
 
 ## Testing
 
@@ -205,7 +204,7 @@ pip install -r backend/requirements.txt
 pytest
 ```
 
-Tests cover official news API parsing (including API `slug` preference over title truncation), news slug generation, article page HTML extraction, newsletter parsing, summarizer OpenAI calls, memory deduplication, batch multi-edition agent runs, start-date filtering, AlphaSignal client helpers, Resend HTTP send, and agent skip/process flows (mocked AlphaSignal client, OpenAI, Resend).
+Tests cover archive HTML parsing, `/email/<id>` issue extraction, newsletter `data-type` table parsing, summarizer OpenAI calls, memory deduplication, batch multi-edition agent runs, start-date filtering, per-run archive limit capping, AlphaSignal client helpers, Resend HTTP send, and agent skip/process flows (mocked AlphaSignal client, OpenAI, Resend).
 
 ## Deployment Notes
 
@@ -213,8 +212,8 @@ Tests cover official news API parsing (including API `slug` preference over titl
 - Email uses **Resend HTTPS** (`POST https://api.resend.com/emails`) so delivery shares the same egress path as OpenAI (port 443).
 - Verify a sending domain in Resend (or use `onboarding@resend.dev` for smoke tests) before setting `EMAIL_FROM`.
 - Mount a persistent volume at `/data` so publication memory survives restarts / Job pods.
-- The official news API requires `POST` for listings and `GET /api/news/detail?slug=...` for article HTML (both on `api.alphasignal.ai`).
-- Public `https://alphasignal.ai/news/...` pages may return `403` from datacenter IPs; the agent uses the detail API instead.
+- Listings come from public HTML at `https://alphasignal.ai/archive`; edition bodies come from `https://alphasignal.ai/email/<id>` (`div.issue-mail`).
+- After migrating off the removed `api.alphasignal.ai` endpoints, set `ALPHASIGNAL_START_DATE` to the deploy date so old `/email/...` editions are not re-emailed (dedup keys change with the new URL shape).
 - Inject secrets via environment variables, Sealed Secrets, or a secrets manager; never bake them into the image.
 - LangSmith traces are available when `LANGCHAIN_API_KEY` is set.
 - Summarization prompts are pulled from LangSmith at runtime; create the prompt in Prompt Hub before the first successful digest run.

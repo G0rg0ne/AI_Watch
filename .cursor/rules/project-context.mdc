@@ -5,14 +5,14 @@ alwaysApply: true
 
 # AI Watch — AlphaSignal News Agent
 
-One-shot Python worker that scans the AlphaSignal news API, compares publications against a SQLite dedup store, and emails an AI-generated digest for unseen editions. Designed to run as a Kubernetes CronJob (or any external cron).
+One-shot Python worker that scans the AlphaSignal public newsletter archive, compares publications against a SQLite dedup store, and emails an AI-generated digest for unseen editions. Designed to run as a Kubernetes CronJob (or any external cron).
 
 ## Tech stack
 
 | Layer | Technology |
 |-------|------------|
 | Language | Python 3.11 |
-| Web retrieval | httpx (official news API + detail API on `api.alphasignal.ai`) |
+| Web retrieval | httpx (public archive HTML on `alphasignal.ai/archive` + `/email/<id>`) |
 | Summarization | OpenAI (configurable model, default `gpt-4o-mini`) |
 | Observability | LangSmith (`@traceable_step`) |
 | Memory / dedup | SQLite via SQLAlchemy |
@@ -25,12 +25,13 @@ One-shot Python worker that scans the AlphaSignal news API, compares publication
 ```
 External cron / CronJob → python -m backend.app.jobs.run_daily_alphasignal
   → AlphaSignalAgent.run()
-  → httpx POST: api.alphasignal.ai/api/news
-  → archive_parser: extract title + API slug (/news/... URL) + publish_time from each row
+  → httpx GET: alphasignal.ai/archive?year=&month=
+  → archive_parser: extract title + /email/<id> URL + publish date from each row
   → PublicationMemory.find_unseen_since()   ← SQLite dedup
-     ├─ Already seen → return status=skipped, no email
-     └─ New → httpx GET: api.alphasignal.ai/api/news/detail?slug=...
-              → archive_parser: extract articleDetails HTML from JSON
+     ├─ Already seen / none eligible → return status=skipped, no email
+     └─ New → cap to newest ALPHASIGNAL_ARCHIVE_LIMIT
+              → httpx GET: alphasignal.ai/email/<id>
+              → archive_parser: extract div.issue-mail HTML
               → newsletter_parser: highlights + detailed items + links
               → NewsletterSummarizer (OpenAI)
               → ResendEmailSender
@@ -50,7 +51,7 @@ backend/app/
     tracing.py            # configure_langsmith(), @traceable_step
     alphasignal/
       agent.py            # AlphaSignalAgent orchestrator
-      archive_parser.py   # parse news API rows + article page HTML
+      archive_parser.py   # parse archive HTML + issue-mail extraction
       newsletter_parser.py
       memory.py           # PublicationMemory (SQLite)
       summarizer.py       # OpenAI
@@ -71,5 +72,5 @@ DEPLOYMENT.md             # Kubernetes CronJob + ArgoCD guide
 - `DATABASE_URL=sqlite:////data/ai_watch.db` inside Docker; mount `./data:/data` (or a PVC at `/data`).
 - Dedup key = `sha256(url | title | published_at.isoformat())`.
 - Every new service step must be wrapped with `@traceable_step("step_name")`.
-- Official news API body: `{"page":1,"limit":N,"sort":"latest","timeframe":"latest"}`.
+- Archive listings are public HTML; edition bodies live in `div.issue-mail` on `/email/<id>`.
 - Docker `ENTRYPOINT` runs the one-shot job and exits; schedule externally (see `DEPLOYMENT.md`).

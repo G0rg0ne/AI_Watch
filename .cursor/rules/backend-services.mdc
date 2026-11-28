@@ -17,8 +17,8 @@ alwaysApply: false
 ## AlphaSignal client
 
 ```python
-archive_json = self.alphasignal.fetch_archive_listing()
-newsletter_html = self.alphasignal.fetch_newsletter_content(entry.url)
+archive_html = self.alphasignal.fetch_archive_listing(start_date=...)
+newsletter_html = self.alphasignal.fetch_newsletter_content(entry.url)  # /email/<id>
 ```
 
 ## PublicationMemory (dedup)

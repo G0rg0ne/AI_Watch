@@ -1,5 +1,47 @@
 # Development Log
 
+## [2026-11-28 12:52] - BUGFIX
+
+### Changes
+- Migrated AlphaSignal retrieval off the removed `api.alphasignal.ai` news/detail APIs onto the public archive HTML (`/archive?year=&month=`) and edition pages (`/email/<id>`)
+- Added HTML archive parsing (`parse_archive_html`), `issue-mail` extraction (void-tag-safe depth tracking for `<br>`/`<img>`), and `/email/<id>` URL helpers
+- Extended newsletter parser to read `td[data-type=title|subtitle|body|label]` email-table markup and skip PRO upsell blocks
+- Replaced `ALPHASIGNAL_NEWS_API_URL` / `ALPHASIGNAL_NEWS_DETAIL_API_URL` with `ALPHASIGNAL_ARCHIVE_URL`
+- Cap unseen editions per run to `ALPHASIGNAL_ARCHIVE_LIMIT` (newest N) to avoid email floods after migration
+- Wrapped AlphaSignal HTTP failures in clear `RuntimeError` messages (URL + status)
+- Rewrote parser/client/agent tests against HTML fixtures under `tests/backend/fixtures/`
+
+### Files Modified
+- `backend/app/core/config.py`
+- `backend/app/services/alphasignal/alphasignal_client.py`
+- `backend/app/services/alphasignal/archive_parser.py`
+- `backend/app/services/alphasignal/newsletter_parser.py`
+- `backend/app/services/alphasignal/agent.py`
+- `tests/backend/fixtures/archive_month.html`
+- `tests/backend/fixtures/email_issue.html`
+- `tests/backend/test_archive_parser.py`
+- `tests/backend/test_alphasignal_client.py`
+- `tests/backend/test_alphasignal_memory.py`
+- `tests/backend/test_newsletter_parser.py`
+- `README.md`
+- `.env.example`
+- `DEPLOYMENT.md`
+- `.cursor/rules/project-context.mdc`
+- `.cursor/rules/backend-services.mdc`
+- `.cursor/skills/test-agent-locally/SKILL.md`
+- `DEVELOPMENT.md`
+
+### Rationale
+`POST https://api.alphasignal.ai/api/news` now returns 404, so the CronJob crashed on every run. AlphaSignal rebuilt the site around a public newsletter archive at `/archive` with edition pages at `/email/<id>`, which restores one-digest-per-edition behaviour without the dead API.
+
+### Breaking Changes
+- `ALPHASIGNAL_NEWS_API_URL` and `ALPHASIGNAL_NEWS_DETAIL_API_URL` removed (ignored if still set)
+- Edition URLs changed from `/news/...` to `/email/<id>`, so existing SQLite dedup rows will not match; set `ALPHASIGNAL_START_DATE` to the deploy date to avoid re-emailing older editions
+
+### Next Steps
+- Redeploy the CronJob image and set `ALPHASIGNAL_START_DATE` in the ConfigMap to the cutover date
+- Confirm the first post-deploy run logs archive HTML fetches and exits 0
+
 ## [2026-09-17 21:14] - BUGFIX
 
 ### Changes

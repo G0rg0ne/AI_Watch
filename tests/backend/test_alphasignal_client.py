@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-import json
+from datetime import date
+from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 from backend.app.core.config import Settings
 from backend.app.services.alphasignal.alphasignal_client import AlphaSignalClient
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _load_fixture(name: str) -> str:
+    return (FIXTURES / name).read_text(encoding="utf-8")
 
 
 def _client(**overrides: object) -> AlphaSignalClient:
@@ -22,105 +30,78 @@ def _client(**overrides: object) -> AlphaSignalClient:
     return AlphaSignalClient(settings=settings)
 
 
-def test_build_news_api_body_uses_latest_sort_and_limit() -> None:
-    client = _client(alphasignal_archive_limit=12)
-    assert client._build_news_api_body(2) == {
-        "page": 2,
-        "limit": 12,
-        "sort": "latest",
-        "timeframe": "latest",
-    }
-
-
-def test_normalize_news_api_payload_flattens_official_response() -> None:
-    client = _client()
-    normalized = client._normalize_news_api_payload(
-        {
-            "success": True,
-            "data": {
-                "metadata": {"total_records": 2, "total_pages": 1},
-                "data": [{"title": "One"}, {"title": "Two"}],
-            },
-        }
+def test_archive_month_url_includes_year_and_month() -> None:
+    client = _client(alphasignal_archive_url="https://alphasignal.ai/archive")
+    assert client._archive_month_url(2026, 11) == (
+        "https://alphasignal.ai/archive?year=2026&month=11"
     )
-    assert normalized == {
-        "metadata": {"total_records": 2, "total_pages": 1},
-        "data": [{"title": "One"}, {"title": "Two"}],
-    }
 
 
-def test_fetch_archive_listing_returns_normalized_json_string() -> None:
+def test_fetch_archive_listing_fetches_current_month_html() -> None:
     client = _client()
-    official_payload = {
-        "success": True,
-        "data": {
-            "metadata": {"total_records": 1, "total_pages": 1, "current_page": 1, "limit": 10},
-            "data": [
-                {
-                    "news_id": "news-1",
-                    "title": "Test Article",
-                    "publish_time": "2026-06-03T05:12:32.123Z",
-                }
-            ],
-        },
-    }
+    archive_html = _load_fixture("archive_month.html")
+    today = date(2026, 11, 28)
 
-    with patch.object(client, "_fetch_post", return_value=json.dumps(official_payload)):
+    with (
+        patch(
+            "backend.app.services.alphasignal.alphasignal_client.date",
+            wraps=date,
+        ) as mock_date,
+        patch.object(client, "_fetch_url", return_value=archive_html) as mock_fetch,
+    ):
+        mock_date.today.return_value = today
         content = client.fetch_archive_listing()
 
-    payload = json.loads(content)
-    assert payload["metadata"]["total_records"] == 1
-    assert payload["data"][0]["title"] == "Test Article"
-
-
-def test_fetch_newsletter_content_rejects_non_news_urls() -> None:
-    client = _client()
-    with pytest.raises(ValueError, match="expected /news/"):
-        client.fetch_newsletter_content("https://alphasignal.ai/email/campaign-1")
-
-
-def test_fetch_newsletter_content_fetches_news_detail_api() -> None:
-    client = _client()
-    article_url = "https://alphasignal.ai/news/test-article"
-    detail_payload = {
-        "success": True,
-        "data": {
-            "articleDetails": {
-                "summary_html": "<ul><li>Takeaway</li></ul>",
-                "html_text": "<p>Article body</p>",
-            }
-        },
-    }
-
-    with patch.object(client, "_fetch_url", return_value=json.dumps(detail_payload)) as mock_fetch:
-        content = client.fetch_newsletter_content(article_url)
-
-    assert "<p>Article body</p>" in content
-    assert "<li>Takeaway</li>" in content
+    assert "Qwen3.5-9B" in content
     mock_fetch.assert_called_once_with(
-        "https://api.alphasignal.ai/api/news/detail?slug=test-article"
+        "https://alphasignal.ai/archive?year=2026&month=11"
     )
 
 
-def test_fetch_newsletter_content_fetches_content_shape_detail_api() -> None:
-    """Detail API now returns HTML under data.content instead of articleDetails."""
+def test_fetch_archive_listing_paginates_months_for_start_date() -> None:
     client = _client()
-    article_url = "https://alphasignal.ai/news/test-article"
-    detail_payload = {
-        "success": True,
-        "data": {
-            "content": {
-                "summary_html": "<ul><li>Takeaway</li></ul>",
-                "html": "<p>Article body</p>",
-            }
-        },
-    }
+    today = date(2026, 11, 28)
 
-    with patch.object(client, "_fetch_url", return_value=json.dumps(detail_payload)) as mock_fetch:
-        content = client.fetch_newsletter_content(article_url)
+    with (
+        patch(
+            "backend.app.services.alphasignal.alphasignal_client.date",
+            wraps=date,
+        ) as mock_date,
+        patch.object(client, "_fetch_url", side_effect=["nov", "oct"]) as mock_fetch,
+    ):
+        mock_date.today.return_value = today
+        content = client.fetch_archive_listing(start_date=date(2026, 10, 15))
 
-    assert "<p>Article body</p>" in content
-    assert "<li>Takeaway</li>" in content
-    mock_fetch.assert_called_once_with(
-        "https://api.alphasignal.ai/api/news/detail?slug=test-article"
-    )
+    assert content == "nov\noct"
+    assert mock_fetch.call_args_list[0].args[0].endswith("year=2026&month=11")
+    assert mock_fetch.call_args_list[1].args[0].endswith("year=2026&month=10")
+
+
+def test_fetch_newsletter_content_rejects_non_email_urls() -> None:
+    client = _client()
+    with pytest.raises(ValueError, match="expected /email/"):
+        client.fetch_newsletter_content("https://alphasignal.ai/news/old-article")
+
+
+def test_fetch_newsletter_content_extracts_issue_mail_html() -> None:
+    client = _client()
+    issue_url = "https://alphasignal.ai/email/ea54a22ef2221013"
+
+    with patch.object(client, "_fetch_url", return_value=_load_fixture("email_issue.html")):
+        content = client.fetch_newsletter_content(issue_url)
+
+    assert 'data-type="title"' in content
+    assert "doing more with less" in content
+    assert "<h1" not in content
+
+
+def test_fetch_url_wraps_http_status_errors() -> None:
+    client = _client()
+    response = httpx.Response(404, request=httpx.Request("GET", "https://alphasignal.ai/archive"))
+
+    with patch(
+        "backend.app.services.alphasignal.alphasignal_client.httpx.get",
+        side_effect=httpx.HTTPStatusError("gone", request=response.request, response=response),
+    ):
+        with pytest.raises(RuntimeError, match="HTTP 404"):
+            client._fetch_url("https://alphasignal.ai/archive")

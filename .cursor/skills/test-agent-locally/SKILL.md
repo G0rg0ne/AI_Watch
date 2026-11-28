@@ -78,7 +78,8 @@ Traces appear in [smith.langchain.com](https://smith.langchain.com) under projec
 
 | Symptom | Likely cause |
 |---------|-------------|
-| No archive entries parsed | Official news API response shape changed — inspect raw JSON |
-| `status=error` on archive fetch | Network/API failure talking to `api.alphasignal.ai` |
+| No archive entries parsed | Archive HTML layout changed — inspect `alphasignal.ai/archive` |
+| `status=error` on archive fetch | Network/HTTP failure talking to `alphasignal.ai/archive` or `/email/<id>` |
+| Flood of emails after deploy | Dedup URLs changed to `/email/<id>`; set `ALPHASIGNAL_START_DATE` to deploy date |
 | Resend API error 401/403 | Wrong `RESEND_API_KEY` or unverified `EMAIL_FROM` domain |
 | SQLite path error in Docker | Mount `./data:/data` and use `DATABASE_URL=sqlite:////data/ai_watch.db` |

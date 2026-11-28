@@ -1,6 +1,5 @@
 """Tests for publication memory deduplication and batch agent runs."""
 
-import json
 from datetime import date, datetime
 from unittest.mock import MagicMock, patch
 
@@ -48,27 +47,30 @@ def _test_settings(**overrides) -> Settings:
     return Settings(**defaults)
 
 
-def _archive_json(*items: tuple[str, str]) -> str:
-    """Build official news API JSON from (title, publish_time_iso) pairs."""
-    rows = [
-        {
-            "news_id": f"news-{index}",
-            "title": title,
-            "publish_time": publish_time,
-        }
-        for index, (title, publish_time) in enumerate(items)
-    ]
-    return json.dumps(
-        {
-            "metadata": {
-                "total_records": len(rows),
-                "total_pages": 1,
-                "current_page": 1,
-                "limit": 10,
-            },
-            "data": rows,
-        }
-    )
+def _month_section(month_heading: str, items: list[tuple[str, str, str]]) -> str:
+    """Build one archive month section from (email_id, title, 'Mon DD') rows."""
+    rows = []
+    for email_id, title, day_label in items:
+        rows.append(
+            f"""
+            <li class="page-enter">
+              <a href="/email/{email_id}">
+                <span class="type-archive-date">{day_label}<span>Mon</span></span>
+                <span class="type-newsletter-card-title">{title}</span>
+              </a>
+            </li>
+            """
+        )
+    return f"""
+      <h2 class="type-archive-month">{month_heading}</h2>
+      <ul>{''.join(rows)}</ul>
+    """
+
+
+def _archive_html(*sections: tuple[str, list[tuple[str, str, str]]]) -> str:
+    """Build archive HTML from (month_heading, rows) sections."""
+    body = "".join(_month_section(heading, rows) for heading, rows in sections)
+    return f"<html><body>{body}</body></html>"
 
 
 def test_memory_marks_and_detects_seen_publications(db_session) -> None:
@@ -170,12 +172,14 @@ def test_run_alphasignal_agent_passes_trace_trigger(db_session) -> None:
 
 
 def test_agent_skips_when_publication_already_seen(db_session) -> None:
-    archive_json = _archive_json(("Already seen", "2026-05-29T12:00:00.000Z"))
-    parsed_entries = parse_archive_entries(archive_json)
+    archive_html = _archive_html(
+        ("May 2026", [("already-seen", "Already seen", "May 29")]),
+    )
+    parsed_entries = parse_archive_entries(archive_html)
     entry = parsed_entries[0]
 
     alphasignal = MagicMock()
-    alphasignal.fetch_archive_listing.return_value = archive_json
+    alphasignal.fetch_archive_listing.return_value = archive_html
 
     memory = PublicationMemory(db_session)
     memory.mark_seen(entry)
@@ -196,8 +200,8 @@ def test_agent_processes_new_publication(
     mock_email_sender_cls,
     db_session,
 ) -> None:
-    archive_json = _archive_json(
-        ("Brand new newsletter", "2026-05-30T08:00:00.000Z"),
+    archive_html = _archive_html(
+        ("May 2026", [("brand-new", "Brand new newsletter", "May 30")]),
     )
     newsletter_content = """
     # In Today's Signal
@@ -209,7 +213,7 @@ def test_agent_processes_new_publication(
     """
 
     alphasignal = MagicMock()
-    alphasignal.fetch_archive_listing.return_value = archive_json
+    alphasignal.fetch_archive_listing.return_value = archive_html
     alphasignal.fetch_newsletter_content.return_value = newsletter_content
 
     summarizer = MagicMock()
@@ -228,7 +232,7 @@ def test_agent_processes_new_publication(
     assert result.processed_count == 1
     assert result.email_sent_count == 1
     email_sender.send.assert_called_once()
-    parsed_entries = parse_archive_entries(archive_json)
+    parsed_entries = parse_archive_entries(archive_html)
     memory = PublicationMemory(db_session)
     assert memory.is_seen(parsed_entries[0])
 
@@ -240,9 +244,14 @@ def test_agent_processes_multiple_unseen_newsletters_in_one_run(
     mock_email_sender_cls,
     db_session,
 ) -> None:
-    archive_json = _archive_json(
-        ("Newer newsletter", "2026-05-30T08:00:00.000Z"),
-        ("Older newsletter", "2026-05-29T08:00:00.000Z"),
+    archive_html = _archive_html(
+        (
+            "May 2026",
+            [
+                ("newer-id", "Newer newsletter", "May 30"),
+                ("older-id", "Older newsletter", "May 29"),
+            ],
+        ),
     )
     newsletter_content = """
     # In Today's Signal
@@ -254,7 +263,7 @@ def test_agent_processes_multiple_unseen_newsletters_in_one_run(
     """
 
     alphasignal = MagicMock()
-    alphasignal.fetch_archive_listing.return_value = archive_json
+    alphasignal.fetch_archive_listing.return_value = archive_html
     alphasignal.fetch_newsletter_content.return_value = newsletter_content
 
     summarizer = MagicMock()
@@ -273,14 +282,14 @@ def test_agent_processes_multiple_unseen_newsletters_in_one_run(
     assert result.email_sent_count == 2
     assert email_sender.send.call_count == 2
 
-    parsed_entries = parse_archive_entries(archive_json)
+    parsed_entries = parse_archive_entries(archive_html)
     memory = PublicationMemory(db_session)
     for entry in parsed_entries:
         assert memory.is_seen(entry)
 
     call_urls = [call.args[0] for call in alphasignal.fetch_newsletter_content.call_args_list]
-    older_url = next(entry.url for entry in parsed_entries if "older" in entry.url)
-    newer_url = next(entry.url for entry in parsed_entries if "newer" in entry.url)
+    older_url = next(entry.url for entry in parsed_entries if "older-id" in entry.url)
+    newer_url = next(entry.url for entry in parsed_entries if "newer-id" in entry.url)
     assert call_urls == [older_url, newer_url]
 
 
@@ -291,9 +300,9 @@ def test_agent_skips_editions_before_start_date(
     mock_email_sender_cls,
     db_session,
 ) -> None:
-    archive_json = _archive_json(
-        ("May newsletter", "2026-05-02T08:00:00.000Z"),
-        ("April newsletter", "2026-04-30T08:00:00.000Z"),
+    archive_html = _archive_html(
+        ("May 2026", [("may-id", "May newsletter", "May 2")]),
+        ("April 2026", [("april-id", "April newsletter", "Apr 30")]),
     )
     newsletter_content = """
     # In Today's Signal
@@ -301,7 +310,7 @@ def test_agent_skips_editions_before_start_date(
     """
 
     alphasignal = MagicMock()
-    alphasignal.fetch_archive_listing.return_value = archive_json
+    alphasignal.fetch_archive_listing.return_value = archive_html
     alphasignal.fetch_newsletter_content.return_value = newsletter_content
 
     summarizer = MagicMock()
@@ -325,10 +334,10 @@ def test_agent_skips_editions_before_start_date(
     email_sender.send.assert_called_once()
     alphasignal.fetch_archive_listing.assert_called_once_with(start_date=date(2026, 5, 1))
 
-    parsed_entries = parse_archive_entries(archive_json)
+    parsed_entries = parse_archive_entries(archive_html)
     memory = PublicationMemory(db_session)
-    may_entry = next(entry for entry in parsed_entries if "may" in entry.url)
-    april_entry = next(entry for entry in parsed_entries if "april" in entry.url)
+    may_entry = next(entry for entry in parsed_entries if "may-id" in entry.url)
+    april_entry = next(entry for entry in parsed_entries if "april-id" in entry.url)
     assert memory.is_seen(may_entry)
     assert memory.is_seen(april_entry) is False
 
@@ -340,21 +349,26 @@ def test_agent_processes_only_unseen_entries_when_mixed(
     mock_email_sender_cls,
     db_session,
 ) -> None:
-    archive_json = _archive_json(
-        ("Seen newsletter", "2026-05-30T08:00:00.000Z"),
-        ("Unseen newsletter", "2026-05-29T08:00:00.000Z"),
+    archive_html = _archive_html(
+        (
+            "May 2026",
+            [
+                ("seen-id", "Seen newsletter", "May 30"),
+                ("unseen-id", "Unseen newsletter", "May 29"),
+            ],
+        ),
     )
     newsletter_content = """
     # In Today's Signal
     Major AI launch today
     """
 
-    parsed_entries = parse_archive_entries(archive_json)
-    seen_entry = next(entry for entry in parsed_entries if "seen" in entry.title.lower())
+    parsed_entries = parse_archive_entries(archive_html)
+    seen_entry = next(entry for entry in parsed_entries if "Seen" in entry.title)
     PublicationMemory(db_session).mark_seen(seen_entry)
 
     alphasignal = MagicMock()
-    alphasignal.fetch_archive_listing.return_value = archive_json
+    alphasignal.fetch_archive_listing.return_value = archive_html
     alphasignal.fetch_newsletter_content.return_value = newsletter_content
 
     summarizer = MagicMock()
@@ -372,7 +386,7 @@ def test_agent_processes_only_unseen_entries_when_mixed(
     assert result.processed_count == 1
     email_sender.send.assert_called_once()
 
-    unseen_entry = next(entry for entry in parsed_entries if "unseen" in entry.title.lower())
+    unseen_entry = next(entry for entry in parsed_entries if "Unseen" in entry.title)
     memory = PublicationMemory(db_session)
     assert memory.is_seen(unseen_entry)
     assert memory.is_seen(seen_entry)
@@ -385,21 +399,26 @@ def test_agent_continues_after_partial_failure(
     mock_email_sender_cls,
     db_session,
 ) -> None:
-    archive_json = _archive_json(
-        ("Failing newsletter", "2026-05-29T08:00:00.000Z"),
-        ("Success newsletter", "2026-05-30T08:00:00.000Z"),
+    archive_html = _archive_html(
+        (
+            "May 2026",
+            [
+                ("fail-id", "Failing newsletter", "May 29"),
+                ("success-id", "Success newsletter", "May 30"),
+            ],
+        ),
     )
     newsletter_content = """
     # In Today's Signal
     Major AI launch today
     """
 
-    parsed_entries = parse_archive_entries(archive_json)
-    fail_entry = next(entry for entry in parsed_entries if "fail" in entry.url)
-    success_entry = next(entry for entry in parsed_entries if "success" in entry.url)
+    parsed_entries = parse_archive_entries(archive_html)
+    fail_entry = next(entry for entry in parsed_entries if "fail-id" in entry.url)
+    success_entry = next(entry for entry in parsed_entries if "success-id" in entry.url)
 
     alphasignal = MagicMock()
-    alphasignal.fetch_archive_listing.return_value = archive_json
+    alphasignal.fetch_archive_listing.return_value = archive_html
 
     def fetch_side_effect(url: str) -> str:
         if url == fail_entry.url:
@@ -429,3 +448,50 @@ def test_agent_continues_after_partial_failure(
     memory = PublicationMemory(db_session)
     assert memory.is_seen(fail_entry) is False
     assert memory.is_seen(success_entry)
+
+
+@patch("backend.app.services.alphasignal.agent.ResendEmailSender")
+@patch("backend.app.services.alphasignal.agent.NewsletterSummarizer")
+def test_agent_caps_unseen_entries_to_archive_limit(
+    mock_summarizer_cls,
+    mock_email_sender_cls,
+    db_session,
+) -> None:
+    archive_html = _archive_html(
+        (
+            "May 2026",
+            [
+                ("id-30", "Day 30", "May 30"),
+                ("id-29", "Day 29", "May 29"),
+                ("id-28", "Day 28", "May 28"),
+            ],
+        ),
+    )
+    newsletter_content = "# In Today's Signal\nStory"
+
+    alphasignal = MagicMock()
+    alphasignal.fetch_archive_listing.return_value = archive_html
+    alphasignal.fetch_newsletter_content.return_value = newsletter_content
+
+    summarizer = MagicMock()
+    summarizer.summarize.return_value = "Summary"
+    summarizer.build_email_subject.side_effect = ["A", "B"]
+    mock_summarizer_cls.return_value = summarizer
+    mock_email_sender_cls.return_value = MagicMock()
+
+    settings = _test_settings(alphasignal_archive_limit=2)
+    agent = AlphaSignalAgent(
+        db_session,
+        settings=settings,
+        alphasignal_client=alphasignal,
+    )
+    result = agent.run()
+
+    assert result.status == "processed"
+    assert result.processed_count == 2
+    assert alphasignal.fetch_newsletter_content.call_count == 2
+    processed_urls = [call.args[0] for call in alphasignal.fetch_newsletter_content.call_args_list]
+    assert processed_urls == [
+        "https://alphasignal.ai/email/id-29",
+        "https://alphasignal.ai/email/id-30",
+    ]

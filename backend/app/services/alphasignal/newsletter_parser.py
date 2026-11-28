@@ -14,9 +14,33 @@ logger = logging.getLogger(__name__)
 NEWSLETTER_BASE_URL = "https://alphasignal.ai"
 URL_PATTERN = re.compile(r"https?://[^\s<>\"']+")
 
+_UPSELL_PHRASES = (
+    "you are not getting all of alphasignal",
+    "pro can be expensed",
+    "unlock everything",
+    "upgrade to pro",
+    "alphasignal pro",
+)
+
+_DATA_TYPE_TO_TAG = {
+    "title": "h3",
+    "subtitle": "h4",
+    "body": "p",
+    "label": "h2",
+}
+
+
+def _is_upsell_text(text: str) -> bool:
+    lowered = text.lower()
+    return any(phrase in lowered for phrase in _UPSELL_PHRASES)
+
 
 class _NewsletterHTMLParser(HTMLParser):
-    """Extract headings, paragraphs, and links from newsletter HTML."""
+    """Extract headings, paragraphs, and links from newsletter HTML.
+
+    Supports classic heading/paragraph markup and AlphaSignal email tables that
+    use ``td[data-type=title|subtitle|body|label]``.
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -24,32 +48,57 @@ class _NewsletterHTMLParser(HTMLParser):
         self._current_tag: str | None = None
         self._current_text: list[str] = []
         self._current_links: list[str] = []
+        self._skip_block = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag_lower = tag.lower()
+        attr_map = dict(attrs)
+
+        if tag_lower == "td":
+            data_type = (attr_map.get("data-type") or "").lower()
+            if data_type in _DATA_TYPE_TO_TAG:
+                self._flush_block()
+                self._current_tag = _DATA_TYPE_TO_TAG[data_type]
+                self._current_text = []
+                self._current_links = []
+                self._skip_block = data_type in {"button"}
+                return
+            if data_type == "button":
+                self._flush_block()
+                self._skip_block = True
+                self._current_tag = None
+                return
+
         if tag_lower in {"h1", "h2", "h3", "h4", "p", "li"}:
             self._flush_block()
             self._current_tag = tag_lower
             self._current_text = []
             self._current_links = []
+            self._skip_block = False
         if tag_lower == "a":
-            href = dict(attrs).get("href")
-            if href:
+            href = attr_map.get("href")
+            if href and not self._skip_block:
                 self._current_links.append(href)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag.lower() in {"h1", "h2", "h3", "h4", "p", "li"}:
+        tag_lower = tag.lower()
+        if tag_lower == "td":
+            self._flush_block()
+            self._skip_block = False
+            return
+        if tag_lower in {"h1", "h2", "h3", "h4", "p", "li"}:
             self._flush_block()
 
     def handle_data(self, data: str) -> None:
-        if self._current_tag:
+        if self._current_tag and not self._skip_block:
             self._current_text.append(data)
 
     def _flush_block(self) -> None:
         if not self._current_tag:
+            self._skip_block = False
             return
         text = " ".join(part.strip() for part in self._current_text if part.strip()).strip()
-        if text:
+        if text and not _is_upsell_text(text):
             self.blocks.append(
                 {
                     "tag": self._current_tag,
@@ -60,6 +109,7 @@ class _NewsletterHTMLParser(HTMLParser):
         self._current_tag = None
         self._current_text = []
         self._current_links = []
+        self._skip_block = False
 
     def close(self) -> None:
         self._flush_block()

@@ -76,6 +76,17 @@ class AlphaSignalAgent:
                 message="No eligible unseen publications found. No email sent.",
             )
 
+        limit = self.settings.alphasignal_archive_limit
+        if len(unseen_entries) > limit:
+            # find_unseen_since returns oldest-first; keep the newest N editions.
+            dropped = len(unseen_entries) - limit
+            unseen_entries = unseen_entries[-limit:]
+            logger.info(
+                "Capped unseen editions to newest %d (dropped %d older edition(s))",
+                limit,
+                dropped,
+            )
+
         logger.info(
             "Processing %d eligible unseen newsletter(s) in chronological order",
             len(unseen_entries),
