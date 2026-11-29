@@ -41,6 +41,10 @@ def test_resend_email_sender_posts_payload(mock_post: MagicMock) -> None:
             "to": ["to@example.com"],
             "subject": "Test",
             "text": "Hello",
+            "tags": [
+                {"name": "env", "value": "prod"},
+                {"name": "app", "value": "ai_watch"},
+            ],
         },
         timeout=30.0,
     )
@@ -57,3 +61,20 @@ def test_resend_email_sender_raises_on_http_error(mock_post: MagicMock) -> None:
     sender = ResendEmailSender(settings=_settings())
     with pytest.raises(RuntimeError, match="Resend API error 401"):
         sender.send(subject="Test", body="Hello")
+
+
+@patch("backend.app.services.alphasignal.email_sender.httpx.post")
+def test_resend_email_sender_adds_dev_subject_prefix(mock_post: MagicMock) -> None:
+    mock_response = MagicMock()
+    mock_response.is_error = False
+    mock_post.return_value = mock_response
+
+    sender = ResendEmailSender(settings=_settings(app_env="dev"))
+    sender.send(subject="Digest", body="Hello")
+
+    payload = mock_post.call_args.kwargs["json"]
+    assert payload["subject"] == "[DEV] Digest"
+    assert payload["tags"] == [
+        {"name": "env", "value": "dev"},
+        {"name": "app", "value": "ai_watch"},
+    ]

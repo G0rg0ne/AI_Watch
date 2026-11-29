@@ -100,10 +100,14 @@ class NewsletterSummarizer:
         """Return a formatted email body summarizing the newsletter."""
         logger.info("Summarizing newsletter with OpenAI model %s", self.settings.openai_model)
         messages = self._build_openai_messages(digest)
+        request_kwargs: dict[str, Any] = {
+            "model": self.settings.openai_model,
+            "messages": messages,
+        }
+        if self.settings.openai_temperature is not None:
+            request_kwargs["temperature"] = self.settings.openai_temperature
         response = self.client.chat.completions.create(
-            model=self.settings.openai_model,
-            messages=messages,
-            temperature=0.3,
+            **request_kwargs,
         )
         content = response.choices[0].message.content or ""
         if not content.strip():

@@ -24,7 +24,9 @@ class ResendEmailSender:
     @traceable_step("resend_send_email")
     def send(self, subject: str, body: str) -> None:
         """Send a plain-text email to the configured recipient."""
-        logger.info("Sending email to %s with subject: %s", self.settings.email_to, subject)
+        env = self.settings.app_env
+        tagged_subject = subject if env == "prod" else f"[{env.upper()}] {subject}"
+        logger.info("Sending email to %s with subject: %s", self.settings.email_to, tagged_subject)
         response = httpx.post(
             _RESEND_API_URL,
             headers={
@@ -34,8 +36,12 @@ class ResendEmailSender:
             json={
                 "from": self.settings.email_from,
                 "to": [self.settings.email_to],
-                "subject": subject,
+                "subject": tagged_subject,
                 "text": body,
+                "tags": [
+                    {"name": "env", "value": env},
+                    {"name": "app", "value": "ai_watch"},
+                ],
             },
             timeout=_RESEND_TIMEOUT_SECONDS,
         )

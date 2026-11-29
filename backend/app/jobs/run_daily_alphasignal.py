@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from backend.app.core.config import get_settings
 from backend.app.db.database import SessionLocal, init_db
 from backend.app.services.alphasignal.agent import run_alphasignal_agent
+from backend.app.services.tracing import langsmith_run_context
 
 logging.basicConfig(
     level=logging.INFO,
@@ -38,7 +39,8 @@ def main(trigger: str = "cli") -> int:
     init_db()
     db = SessionLocal()
     try:
-        result = run_alphasignal_agent(db, trigger=trigger)
+        with langsmith_run_context(settings, trigger=trigger):
+            result = run_alphasignal_agent(db, trigger=trigger)
         logger.info(
             "Run finished: status=%s processed=%s failed=%s message=%s",
             result.status,

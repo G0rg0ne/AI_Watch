@@ -129,7 +129,7 @@ def test_summarize_uses_configured_model_and_langsmith_messages(
     mock_client.chat.completions.create.assert_called_once()
     call_kwargs = mock_client.chat.completions.create.call_args.kwargs
     assert call_kwargs["model"] == "gpt-4o-mini-custom"
-    assert call_kwargs["temperature"] == 0.3
+    assert "temperature" not in call_kwargs
     messages = call_kwargs["messages"]
     assert len(messages) == 2
     assert messages[0]["role"] == "system"
@@ -165,3 +165,29 @@ def test_summarize_raises_on_empty_response(
         assert "empty summary" in str(exc).lower()
     else:
         raise AssertionError("Expected RuntimeError for empty OpenAI response")
+
+
+@patch("backend.app.services.alphasignal.summarizer.Client")
+@patch(
+    "backend.app.services.alphasignal.summarizer.wrap_openai",
+    side_effect=lambda client: client,
+)
+@patch("backend.app.services.alphasignal.summarizer.OpenAI")
+def test_summarize_passes_temperature_when_configured(
+    mock_openai_cls: MagicMock,
+    _mock_wrap: MagicMock,
+    mock_client_cls: MagicMock,
+) -> None:
+    _patch_langsmith_prompt(mock_client_cls)
+    mock_client = MagicMock()
+    mock_openai_cls.return_value = mock_client
+    mock_response = MagicMock()
+    mock_response.choices[0].message.content = "Executive summary body"
+    mock_client.chat.completions.create.return_value = mock_response
+
+    settings = _test_settings(openai_temperature=0.3)
+    summarizer = NewsletterSummarizer(settings=settings)
+    summarizer.summarize(_sample_digest())
+
+    call_kwargs = mock_client.chat.completions.create.call_args.kwargs
+    assert call_kwargs["temperature"] == 0.3

@@ -2,6 +2,7 @@
 
 from datetime import date
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,6 +20,7 @@ class Settings(BaseSettings):
     # OpenAI
     openai_api_key: str
     openai_model: str = "gpt-4o-mini"
+    openai_temperature: float | None = None
 
     # LangSmith
     langchain_tracing_v2: bool = True
@@ -26,6 +28,7 @@ class Settings(BaseSettings):
     langchain_project: str = "ai-watch-alphasignal"
     langchain_endpoint: str = "https://api.smith.langchain.com"
     langsmith_summarizer_prompt: str = "alphasignal-newsletter-summarizer:prod"
+    app_env: Literal["dev", "prod"] = "prod"
 
     # AlphaSignal
     alphasignal_base_url: str = "https://alphasignal.ai"

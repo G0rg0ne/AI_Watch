@@ -1,5 +1,63 @@
 # Development Log
 
+## [2026-11-29 14:14] - BUGFIX
+
+### Changes
+- Made OpenAI summarizer temperature configurable via `OPENAI_TEMPERATURE` and optional in settings (`openai_temperature`).
+- Removed hardcoded `temperature=0.3` from summarization calls; now temperature is only sent when explicitly configured.
+- Added summarizer tests to verify:
+  - no temperature is sent by default,
+  - configured temperature is passed through.
+- Updated `.env.example` and README environment variable docs for `OPENAI_TEMPERATURE`.
+
+### Files Modified
+- `backend/app/core/config.py`
+- `backend/app/services/alphasignal/summarizer.py`
+- `tests/backend/test_summarizer.py`
+- `.env.example`
+- `README.md`
+- `DEVELOPMENT.md`
+
+### Rationale
+Some OpenAI models (including the one in your run) reject non-default temperatures. Making temperature optional prevents 400 failures while preserving flexibility for models that support tuning.
+
+### Breaking Changes
+None
+
+### Next Steps
+- If you keep using `gpt-6-luna`, leave `OPENAI_TEMPERATURE` unset in `.env`.
+
+## [2026-11-29 13:43] - FEATURE
+
+### Changes
+- Added `APP_ENV` runtime setting (`dev`/`prod`, default `prod`) to central configuration.
+- Updated Resend email sending to always include tags (`env`, `app`) and to prefix non-prod subjects with `[ENV]` (for example `[DEV]`).
+- Added LangSmith run context helper so each run carries environment tags/metadata (`env:<value>`, `env`, and `trigger`) across nested traced steps.
+- Wrapped job execution with the new LangSmith context in the one-shot runner.
+- Extended tests for email payload tags, dev subject prefix behavior, and tracing context metadata/tags.
+- Updated docs and environment template for `APP_ENV`.
+
+### Files Modified
+- `backend/app/core/config.py`
+- `backend/app/services/alphasignal/email_sender.py`
+- `backend/app/services/tracing.py`
+- `backend/app/jobs/run_daily_alphasignal.py`
+- `tests/backend/test_email_sender.py`
+- `tests/backend/test_tracing.py`
+- `.env.example`
+- `README.md`
+- `DEPLOYMENT.md`
+- `DEVELOPMENT.md`
+
+### Rationale
+Differentiate local/dev runs from production in both outbound emails and LangSmith observability, while keeping production defaults unchanged.
+
+### Breaking Changes
+None
+
+### Next Steps
+- Set `APP_ENV=dev` in local `.env` and validate one local run appears in LangSmith with `env:dev` tags.
+
 ## [2026-11-28 12:52] - BUGFIX
 
 ### Changes

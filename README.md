@@ -175,17 +175,23 @@ The top-level `alphasignal_agent_run` trace includes a `trigger` input so runs a
 | `cronjob` | Kubernetes CronJob / CLI with `--trigger cronjob` |
 | `direct` | Direct `AlphaSignalAgent.run()` or `run_alphasignal_agent()` call without an explicit trigger |
 
+All runs also include LangSmith tags and metadata from `APP_ENV`:
+- Tags: `env:<value>` and `<value>` (example: `env:dev`, `dev`)
+- Metadata: `env` and `trigger`
+
 ## Environment Variables
 
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `OPENAI_API_KEY` | Yes | OpenAI API key |
 | `OPENAI_MODEL` | No | Model name (default: `gpt-4o-mini`) |
+| `OPENAI_TEMPERATURE` | No | Optional sampling temperature. Leave unset for models that only support provider default temperature |
 | `LANGCHAIN_TRACING_V2` | No | Enable LangSmith tracing (default: `true`) |
 | `LANGCHAIN_API_KEY` | No | LangSmith API key |
 | `LANGCHAIN_PROJECT` | No | LangSmith project name |
 | `LANGCHAIN_ENDPOINT` | No | LangSmith endpoint |
 | `LANGSMITH_SUMMARIZER_PROMPT` | No | LangSmith Prompt Hub id for summarizer (default: `alphasignal-newsletter-summarizer:prod`) |
+| `APP_ENV` | No | Runtime environment tag (`prod` default, set `dev` locally). Controls non-prod email subject prefix (`[DEV]`) and Resend/LangSmith env tags |
 | `ALPHASIGNAL_BASE_URL` | No | AlphaSignal site origin (default: `https://alphasignal.ai`) |
 | `ALPHASIGNAL_ARCHIVE_URL` | No | Public newsletter archive URL (default: `https://alphasignal.ai/archive`) |
 | `ALPHASIGNAL_ARCHIVE_LIMIT` | No | Max editions processed per run (default: `10`) |
